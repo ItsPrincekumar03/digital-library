@@ -32,6 +32,7 @@ router.get('/:id/chapters/:chapterIndex', requireAuth, idParamRule, chapterIndex
 router.put('/:id', requireAuth, requireRole('ADMIN'), idParamRule, updateBookRules, handleValidation, bookController.update);
 router.patch('/:id/publish', requireAuth, requireRole('ADMIN'), idParamRule, handleValidation, bookController.publish);
 router.patch('/:id/archive', requireAuth, requireRole('ADMIN'), idParamRule, handleValidation, bookController.archive);
+router.delete('/:id', requireAuth, requireRole('ADMIN'), idParamRule, handleValidation, bookController.remove);
 // Module 27 SEC-03: upload endpoints are rate-limited to prevent automated bulk uploads
 router.post('/:id/pdf', requireAuth, requireRole('ADMIN'), idParamRule, handleValidation, uploadLimiter, handlePublicPdfUpload, bookController.importPdf);
 

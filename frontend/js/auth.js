@@ -169,6 +169,42 @@ export const auth = {
         return this.refresh();
     },
 
+    async getConfig() {
+        const payload = await api.get(API_ENDPOINTS.config);
+        return payload?.data || null;
+    },
+
+    async googleLogin(credential) {
+        const payload = await api.post(
+            API_ENDPOINTS.google,
+            { credential }
+        );
+
+        const userFromLogin = normalizeUser(extractUser(payload));
+        if (userFromLogin) {
+            currentUser = userFromLogin;
+        }
+
+        initialized = false;
+
+        try {
+            const refreshed = await this.refresh();
+            if (refreshed) {
+                return refreshed;
+            }
+        } catch (_) {
+            // If the immediate verification request has a transient issue,
+            // fall back to the user object directly returned by successful login.
+        }
+
+        if (currentUser) {
+            initialized = true;
+            return currentUser;
+        }
+
+        return this.refresh();
+    },
+
     async register(details) {
         return api.post(
             API_ENDPOINTS.register,

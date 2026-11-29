@@ -1,0 +1,5 @@
+# Main developer must review all project changes
+* @ItsPrincekumar03
+
+# Protect the CODEOWNERS file itself
+/.github/CODEOWNERS @ItsPrincekumar03

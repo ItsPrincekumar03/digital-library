@@ -24,7 +24,15 @@ async function requireAuth(req, res, next) {
             return res.status(401).json({ success: false, message: 'Session has been logged out.' });
         }
 
-        const decoded = jwt.verify(token, jwtConfig.secret);
+        let decoded;
+        try {
+            decoded = jwt.verify(token, jwtConfig.secret);
+        } catch (jwtErr) {
+            return res.status(401).json({ success: false, message: 'Invalid or expired session.' });
+        }
+        if (decoded.token_type && decoded.token_type !== 'access') {
+            return res.status(401).json({ success: false, message: 'Invalid token type for session authentication.' });
+        }
         const user = await userRepository.findById(decoded.userId);
 
         if (!user || !user.is_active) {
@@ -35,7 +43,11 @@ async function requireAuth(req, res, next) {
         req.token = token;
         next();
     } catch (err) {
-        return res.status(401).json({ success: false, message: 'Invalid or expired session.' });
+        return res.status(503).json({
+            success: false,
+            code: 'SERVICE_UNAVAILABLE',
+            message: 'Authentication service temporarily unavailable. Please try again later.'
+        });
     }
 }
 

@@ -17,6 +17,28 @@ export function init() {
         return;
     }
 
+    const passwordInput =
+        document.querySelector("#password");
+
+    const passwordToggle =
+        document.querySelector("#password-toggle");
+
+    if (passwordInput && passwordToggle) {
+        passwordToggle.addEventListener("click", () => {
+            if (passwordInput.type === "password") {
+                passwordInput.type = "text";
+                passwordToggle.textContent = "🙈";
+                passwordToggle.setAttribute("aria-label", "Hide password");
+                passwordToggle.setAttribute("aria-pressed", "true");
+            } else {
+                passwordInput.type = "password";
+                passwordToggle.textContent = "👁";
+                passwordToggle.setAttribute("aria-label", "Show password");
+                passwordToggle.setAttribute("aria-pressed", "false");
+            }
+        });
+    }
+
     form.addEventListener(
         "submit",
         async (event) => {
@@ -76,14 +98,23 @@ export function init() {
                     details
                 );
 
-                ui.showToast(
-                    "Your account was created. You can now log in.",
-                    "success"
-                );
+                const successCard = document.querySelector("#registration-success-card");
+                const emailDisplay = document.querySelector("#registered-email-display");
 
-                window.location.assign(
-                    "login.html"
-                );
+                if (successCard && emailDisplay) {
+                    emailDisplay.textContent = details.email;
+                    successCard.style.display = "block";
+                    // Hide input fields & submit button
+                    const fields = form.querySelectorAll(".form-field, button[type='submit']");
+                    fields.forEach(el => el.style.display = "none");
+                    ui.showToast("Registration successful! Please verify your Gmail address.", "success");
+                } else {
+                    ui.showToast(
+                        "Registration successful. Please verify your Gmail address before logging in.",
+                        "success"
+                    );
+                    window.location.assign("login.html?registered=true&email=" + encodeURIComponent(details.email));
+                }
 
             } catch (error) {
 

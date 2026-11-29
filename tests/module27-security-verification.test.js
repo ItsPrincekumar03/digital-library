@@ -196,9 +196,9 @@ async function run() {
     const baseUrl = `http://127.0.0.1:${server.address().port}`;
 
     const stamp = `${Date.now()}_${Math.floor(Math.random() * 10000)}`;
-    const userAEmail = `sec_user_a_${stamp}@example.com`;
-    const userBEmail = `sec_user_b_${stamp}@example.com`;
-    const adminEmail = `sec_admin_${stamp}@example.com`;
+    const userAEmail = `sec_user_a_${stamp}@gmail.com`;
+    const userBEmail = `sec_user_b_${stamp}@gmail.com`;
+    const adminEmail = `sec_admin_${stamp}@gmail.com`;
     const testSecretPassword = `SecTest!Pass#${stamp}`;
     const newSecretPassword = `SecTest!New#${stamp}`;
 
@@ -258,6 +258,7 @@ async function run() {
         assert('Register synthetic ADMIN succeeds (201)', regAdmin.status === 201, regAdmin.status);
         const adminId = regAdmin.json?.data?.user?.user_id;
         if (adminId) createdUserIds.push(adminId);
+        await pool.query('UPDATE users SET email_verified = 1 WHERE user_id IN (?, ?, ?)', [userAId, userBId, adminId]);
 
         // Promote synthetic admin only in isolated test DB
         await pool.query(
@@ -393,7 +394,7 @@ async function run() {
         const cspHeader = healthRes.headers.get('content-security-policy') || '';
         assert('SEC-02: Content-Security-Policy header is present', cspHeader.length > 0, cspHeader);
         assert('SEC-02: CSP restricts script-src to self without unsafe-inline or unsafe-eval',
-            cspHeader.includes("script-src 'self'") && !cspHeader.includes("'unsafe-inline'") && !cspHeader.includes("'unsafe-eval'"),
+            (() => { const s = cspHeader.match(/script-src[^;]+/)?.[0] || ''; return s.includes("'self'") && !s.includes("'unsafe-inline'") && !s.includes("'unsafe-eval'"); })(),
             cspHeader);
         assert('SEC-02: CSP allows img-src blob: data: and worker-src self blob:',
             cspHeader.includes("img-src 'self' blob: data:") && cspHeader.includes("worker-src 'self' blob:"),

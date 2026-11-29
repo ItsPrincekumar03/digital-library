@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="css/layout.css">
     <link rel="stylesheet" href="css/components.css">
 
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
     <script type="module" src="js/router.js"></script>
 </head>
 
@@ -29,9 +30,11 @@
             <h1>Log in</h1>
 
             <p class="muted">
-                Use your Digital Library account.
+                Use your Digital Library account. Only Gmail addresses are accepted.
             </p>
 
+
+            <div id="email-verification-banner" class="form-message" style="display:none; padding:14px; border-radius:8px; margin-bottom:16px; font-size:0.92rem; line-height:1.45;"></div>
             <form id="login-form" novalidate>
 
                 <div class="form-field">
@@ -60,8 +63,26 @@
                     Log in
                 </button>
 
+                <div id="google-signin-section" class="google-signin-section">
+                    <div id="google-signin-divider" class="form-divider">
+                        <span>OR</span>
+                    </div>
+
+                    <div id="google-signin-button" class="google-signin-container"></div>
+
+                    <p id="google-signin-status" class="google-signin-status" hidden></p>
+                </div>
+
             </form>
 
+
+            <div id="resend-verification-section" style="margin-top: 16px; padding-top: 14px; border-top: 1px dashed var(--color-border, #dfe4ec); text-align: center; font-size: 0.88rem;">
+                <p style="margin-bottom: 8px; color: var(--color-muted, #667085);">Need another verification email?</p>
+                <button id="resend-verification-btn" type="button" class="button button-outline" style="padding: 6px 14px; font-size: 0.85rem;">
+                    Resend verification link
+                </button>
+                <p id="resend-status" style="margin-top: 8px; font-size: 0.85rem;" hidden></p>
+            </div>
             <p class="form-footnote">
                 Don’t have an account?
                 <a href="register.html">Create one</a>.

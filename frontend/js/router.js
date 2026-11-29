@@ -113,10 +113,10 @@ async function boot() {
         login: "./pages/login.js",
         register: "./pages/register.js",
         profile: "./pages/profile.js",
-        "private-library": "./pages/private-library.js",
-        admin: "./pages/admin.js",
+        "private-library": "./pages/private-library.js?v=20261129",
+        admin: "./pages/admin.js?v=20261129c",
         "admin-book": "./pages/admin-book.js?v=13.1.1",
-        library: "./pages/library.js",
+        library: "./pages/library.js?v=20261129",
         book: "./pages/book.js",
         read: "./pages/read.js?v=27.5.1"
     };

@@ -13,6 +13,10 @@ const {
 
 router.post('/register', authLimiter, registerRules, handleValidation, authController.register);
 router.post('/login', authLimiter, loginRules, handleValidation, authController.login);
+router.get('/config', authController.getConfig);
+router.post('/google', authLimiter, authController.googleLogin);
+router.get('/verify-email', authController.verifyEmail);
+router.post('/resend-verification', authLimiter, authController.resendVerification);
 router.post('/logout', requireAuth, authController.logout);
 
 router.get('/me', requireAuth, authController.me);

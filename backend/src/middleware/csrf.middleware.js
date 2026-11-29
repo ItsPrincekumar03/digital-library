@@ -25,7 +25,7 @@ const { isOriginAllowed } = require('../config/cors.config');
 const CSRF_COOKIE_NAME = 'csrf_token';
 const CSRF_HEADER_NAME = 'x-csrf-token';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
-const TOKEN_SKIP_PATHS = new Set(['/api/auth/login', '/api/auth/register']);
+const TOKEN_SKIP_PATHS = new Set(['/api/auth/login', '/api/auth/register', '/api/auth/google']);
 
 function getCsrfCookieOptions() {
     const isProduction = process.env.NODE_ENV === 'production';

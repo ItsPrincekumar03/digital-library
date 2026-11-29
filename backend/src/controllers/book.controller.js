@@ -28,6 +28,8 @@ async function getAll(req, res, next) {
             req.query.search !== undefined ||
             req.query.category !== undefined ||
             req.query.categoryId !== undefined ||
+            req.query.fileFormat !== undefined ||
+            req.query.format !== undefined ||
             req.query.status !== undefined
         ) {
             const { books, meta } =
@@ -124,6 +126,23 @@ async function archive(req, res, next) {
             success: true,
             message: 'Book archived.',
             data: { book }
+        });
+    } catch (err) {
+        next(err);
+    }
+}
+
+async function remove(req, res, next) {
+    try {
+        const deleted = await bookService.deleteBookPermanently(
+            req.params.id,
+            req.user
+        );
+
+        res.status(200).json({
+            success: true,
+            message: 'Book permanently deleted.',
+            data: deleted
         });
     } catch (err) {
         next(err);
@@ -294,6 +313,7 @@ module.exports = {
     update,
     publish,
     archive,
+    remove,
     importPdf,
     getDocument,
     getImage,

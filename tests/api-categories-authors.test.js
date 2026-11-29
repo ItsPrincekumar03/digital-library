@@ -12,11 +12,17 @@ const { pool } = require('../backend/src/config/database');
 
 let server;
 let baseUrl;
+const cookieJar = {};
 
 function request(method, path, { headers = {}, body = null } = {}) {
     return new Promise((resolve, reject) => {
         const url = new URL(path, baseUrl);
-        const reqHeaders = { ...headers };
+        const reqHeaders = { Origin: 'http://localhost:3000', ...headers };
+        const cookieStr = Object.entries(cookieJar).map(([k, v]) => `${k}=${v}`).join('; ');
+        if (cookieStr) reqHeaders['Cookie'] = cookieStr;
+        if (cookieJar['csrf_token'] && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method.toUpperCase())) {
+            reqHeaders['X-CSRF-Token'] = cookieJar['csrf_token'];
+        }
         let reqBody = null;
 
         if (body) {
@@ -32,6 +38,12 @@ function request(method, path, { headers = {}, body = null } = {}) {
                 let data = '';
                 res.on('data', (chunk) => { data += chunk; });
                 res.on('end', () => {
+                    const rawCookies = res.headers['set-cookie'] || [];
+                    for (const c of rawCookies) {
+                        const [pair] = c.split(';');
+                        const [k, ...v] = pair.split('=');
+                        if (k) cookieJar[k.trim()] = v.join('=').trim();
+                    }
                     let json = null;
                     try {
                         json = JSON.parse(data);
@@ -88,7 +100,7 @@ async function run() {
 
         // 2. Login as Demo Admin
         const loginRes = await request('POST', '/api/auth/login', {
-            body: { email: 'demoadmin@example.com', password: 'Demoadmin@123' },
+            body: { email: 'audit_admin@gmail.com', password: 'AdminAudit!Pass123' },
         });
         console.log('POST /api/auth/login (admin):', loginRes.status, loginRes.data && loginRes.data.success);
         if (loginRes.status !== 200) {

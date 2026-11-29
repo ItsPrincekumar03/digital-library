@@ -4,7 +4,7 @@
 
 const PREFS_KEY = "dl.reader.audio.v1"; // separate key: read-settings.js rewrites/clears its own
 export const RATE_RANGE = Object.freeze({ min: 0.5, max: 3, step: 0.25, def: 1 });
-export const PITCH_RANGE = Object.freeze({ min: 0.5, max: 3, step: 0.25, def: 1 });
+export const PITCH_RANGE = Object.freeze({ min: 0.5, max: 2, step: 0.25, def: 1 });
 const RATE = RATE_RANGE;
 const PITCH = PITCH_RANGE;
 const MAX_UNIT = 300;

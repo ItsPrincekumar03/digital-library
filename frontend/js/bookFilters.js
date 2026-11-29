@@ -4,6 +4,7 @@ export const BOOK_SORT_OPTIONS = [
     { value: "created_at:DESC", label: "Recently added" },
     { value: "title:ASC", label: "Title A to Z" },
     { value: "title:DESC", label: "Title Z to A" },
+    { value: "author:ASC", label: "Author A to Z" },
     { value: "publication_date:DESC", label: "Publication date, newest" },
     { value: "publication_date:ASC", label: "Publication date, oldest" },
 ];

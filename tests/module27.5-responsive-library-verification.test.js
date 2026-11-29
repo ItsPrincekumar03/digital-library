@@ -159,9 +159,9 @@ async function run() {
     const createdCategoryIds = [];
     const createdPrivateFileIds = [];
 
-    const adminEmail = `m175_admin_${stamp}@example.com`;
-    const userAEmail = `m175_usera_${stamp}@example.com`;
-    const userBEmail = `m175_userb_${stamp}@example.com`;
+    const adminEmail = `m175_admin_${stamp}@gmail.com`;
+    const userAEmail = `m175_usera_${stamp}@gmail.com`;
+    const userBEmail = `m175_userb_${stamp}@gmail.com`;
     const pass = 'StrongPass!175';
 
     try {
@@ -177,6 +177,7 @@ async function run() {
             });
             assertNode.strictEqual(reg.status, 201, JSON.stringify(reg.json));
             createdUserIds.push(reg.json.data.user.user_id);
+            await pool.query('UPDATE users SET email_verified = 1 WHERE user_id = ?', [reg.json.data.user.user_id]);
         }
         await pool.query(
             "UPDATE users SET role_id = (SELECT role_id FROM roles WHERE role_name = 'ADMIN' LIMIT 1) WHERE email = ?",

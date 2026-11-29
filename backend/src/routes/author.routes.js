@@ -13,5 +13,7 @@ router.get('/', requireAuth, authorController.getAll);
 router.get('/:id', requireAuth, idParamRule, handleValidation, authorController.getById);
 router.put('/:id', requireAuth, requireRole('ADMIN'), idParamRule, updateAuthorRules, handleValidation, authorController.update);
 router.patch('/:id/archive', requireAuth, requireRole('ADMIN'), idParamRule, handleValidation, authorController.archive);
+router.patch('/:id/restore', requireAuth, requireRole('ADMIN'), idParamRule, handleValidation, authorController.restore);
+router.delete('/:id', requireAuth, requireRole('ADMIN'), idParamRule, handleValidation, authorController.remove);
 
 module.exports = router;

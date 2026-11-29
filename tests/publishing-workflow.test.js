@@ -302,12 +302,15 @@ async function runWorkflow() {
 
     const stamp = `${Date.now()}_${crypto.randomUUID()}`;
     const userPassword = `Workflow!${crypto.randomUUID()}aA1`;
-    testUserEmail = `workflow_${stamp}@example.test`;
+    testUserEmail = `workflow_${stamp}@gmail.com`;
 
     const registerResponse = await request('POST', '/api/auth/register', {
         body: { fullName: 'Module 17 Workflow User', email: testUserEmail, password: userPassword },
     });
     assert('Test user registration succeeds (201)', registerResponse.status === 201, registerResponse.status);
+    if (registerResponse.json && registerResponse.json.data && registerResponse.json.data.user) {
+        await pool.query('UPDATE users SET email_verified = 1 WHERE user_id = ?', [registerResponse.json.data.user.user_id]);
+    }
     const returnedTestUserId = Number(requireValue('registered test user ID', registerResponse.json?.data?.user?.user_id));
     testUserId = Number.isSafeInteger(returnedTestUserId) && returnedTestUserId > 0
         ? returnedTestUserId

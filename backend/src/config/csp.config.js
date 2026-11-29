@@ -1,42 +1,27 @@
 'use strict';
 
 // Module 27 SEC-02 — Reader-compatible Content Security Policy.
+// Module 30.5.5.4 — Google Identity Services (GIS) CSP alignment.
 //
-// Design decisions:
-//  - script-src 'self': All JavaScript is served from the same origin.
-//    No external scripts, CDN, or eval needed.
-//  - style-src 'self': All CSS is served from the same origin.
-//    'unsafe-inline' is avoided; existing stylesheets are external files.
-//  - img-src 'self' blob: data:: Extracted book images are served via the
-//    same-origin API; blob: and data: are needed for canvas-rendered previews.
-//  - font-src 'self': No external fonts.
-//  - connect-src 'self': All API calls are same-origin.
-//  - worker-src 'self' blob:: Required for future PDF.js worker integration.
-//    blob: is the standard way PDF.js creates its worker.
-//  - media-src 'none': No audio/video elements.
-//  - object-src 'none': Disables Flash and embedded objects.
-//  - frame-ancestors 'none': Prevents the application from being framed
-//    (clickjacking protection).
-//  - base-uri 'self': Prevents base-tag hijacking.
-//  - form-action 'self': Prevents cross-origin form submissions.
+// Official Google Identity Services requirements:
+//  - script-src: 'self' https://accounts.google.com/gsi/client
+//  - style-src:  'self' 'unsafe-inline' https://accounts.google.com/gsi/style
+//                (GIS dynamically injects button layout/hover styles and fetches gsi/style)
+//  - frame-src:  'self' blob: https://accounts.google.com/gsi/
+//  - connect-src:'self' https://accounts.google.com/gsi/ https://oauth2.googleapis.com
 //
-// Web Speech API (TTS): uses window.speechSynthesis which is a browser built-in.
-// No external origin is required; CSP does not restrict it.
-//
-// In development, CSP is set to report-only mode so that CSP violations are
-// reported to the console without blocking application functionality during
-// development. In production, enforcement is active.
+// In development and production, helmet applies these strict scoped directives.
 
 const DIRECTIVES = {
     defaultSrc: ["'self'"],
-    scriptSrc: ["'self'"],
+    scriptSrc: ["'self'", "https://accounts.google.com/gsi/client", "https://accounts.google.com"],
     scriptSrcAttr: ["'none'"],
-    styleSrc: ["'self'"],
+    styleSrc: ["'self'", "'unsafe-inline'", "https://accounts.google.com/gsi/style"],
     imgSrc: ["'self'", 'blob:', 'data:'],
     fontSrc: ["'self'"],
-    connectSrc: ["'self'"],
+    connectSrc: ["'self'", "https://accounts.google.com/gsi/", "https://oauth2.googleapis.com"],
     workerSrc: ["'self'", 'blob:'],
-    frameSrc: ["'self'", 'blob:'],
+    frameSrc: ["'self'", 'blob:', "https://accounts.google.com/gsi/", "https://accounts.google.com"],
     mediaSrc: ["'none'"],
     objectSrc: ["'none'"],
     frameAncestors: ["'none'"],

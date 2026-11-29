@@ -11,23 +11,20 @@
     <link rel="stylesheet" href="css/base.css">
     <link rel="stylesheet" href="css/layout.css">
     <link rel="stylesheet" href="css/components.css">
-    <link rel="stylesheet" href="css/library.css">
+    <link rel="stylesheet" href="css/library.css?v=20261129">
 
-    <script type="module" src="js/router.js"></script>
+    <script type="module" src="js/router.js?v=20261129"></script>
 </head>
 
 <body data-page="library" data-access="public">
     <div id="site-header"></div>
 
-    <main class="container page-main">
+    <main class="container library-page page-main">
         <header class="library-heading">
             <p class="eyebrow">Public collection</p>
-
             <h1>Library</h1>
-
             <p class="muted">
-                Browse published books. Search and category filtering apply to
-                the books on the current page.
+                Browse, filter, and search across all published books in the catalogue.
             </p>
         </header>
 
@@ -39,29 +36,25 @@
             <form id="library-search-form" class="library-search">
                 <div class="form-field library-search-field">
                     <label for="library-search">
-                        Search this page
+                        Search catalogue
                     </label>
 
-                    <!--
-                        Input and buttons are intentionally inside the same
-                        row so they stay horizontally aligned on desktop.
-                    -->
                     <div class="library-search-row">
                         <input id="library-search" name="search" type="search" maxlength="200" autocomplete="off"
-                            aria-describedby="search-help" placeholder="Search titles and descriptions">
+                            placeholder="Search by title, author, or description">
 
                         <button class="button button-primary" type="submit">
                             Search
                         </button>
 
                         <button class="button button-secondary" id="clear-search" type="button">
-                            Clear search
+                            Clear
+                        </button>
+
+                        <button class="button button-secondary" id="reset-filters" type="button" hidden>
+                            Reset filters
                         </button>
                     </div>
-
-                    <small id="search-help" class="field-hint">
-                        Search only includes books on the currently loaded page.
-                    </small>
                 </div>
             </form>
 
@@ -79,42 +72,98 @@
                 </div>
 
                 <div class="form-field">
+                    <label for="format-filter">
+                        File type
+                    </label>
+
+                    <select id="format-filter" name="fileFormat">
+                        <option value="">
+                            All formats
+                        </option>
+                        <option value="PDF">
+                            PDF
+                        </option>
+                        <option value="EPUB">
+                            EPUB
+                        </option>
+                    </select>
+                </div>
+
+                <div class="form-field">
                     <label for="sort-filter">
                         Sort books
                     </label>
 
-                    <select id="sort-filter" name="sort">
-                        <option value="created_at:DESC">
-                            Recently added
-                        </option>
-
-                        <option value="title:ASC">
-                            Title A to Z
-                        </option>
-
-                        <option value="title:DESC">
-                            Title Z to A
-                        </option>
-
-                        <option value="publication_date:DESC">
-                            Publication date, newest
-                        </option>
-
-                        <option value="publication_date:ASC">
-                            Publication date, oldest
-                        </option>
-                    </select>
+                    <select id="sort-filter" name="sort"></select>
                 </div>
+            </div>
+
+            <div id="library-active-filters" class="library-active-filters" aria-label="Active filters" hidden></div>
+        </section>
+
+        <!-- Discovery sections (shown on unfiltered first page when data is available) -->
+        <section id="library-discovery" class="library-discovery" aria-label="Book discovery" hidden>
+            <div id="discovery-categories-wrap" class="discovery-block" hidden>
+                <div class="discovery-header">
+                    <h2>Browse by category</h2>
+                </div>
+                <div id="discovery-categories" class="discovery-category-pills"></div>
+            </div>
+
+            <div id="discovery-recent-wrap" class="discovery-block" hidden>
+                <div class="discovery-header">
+                    <h2>Recently added</h2>
+                </div>
+                <div id="discovery-recent" class="discovery-recent-strip"></div>
             </div>
         </section>
 
         <section class="library-results" aria-labelledby="results-heading">
             <div class="results-heading-row">
-                <h2 id="results-heading">
-                    Books
-                </h2>
+                <div class="results-title-group">
+                    <h2 id="results-heading">
+                        Books
+                    </h2>
+                    <p id="results-summary" class="muted" aria-live="polite"></p>
+                </div>
 
-                <p id="results-summary" class="muted" aria-live="polite"></p>
+                <div class="results-toolbar-right">
+                    <div class="library-page-size-wrap">
+                        <label for="library-page-size">Per page</label>
+                        <select id="library-page-size" name="pageSize" aria-label="Books per page">
+                            <option value="12">12</option>
+                            <option value="20" selected>20</option>
+                            <option value="40">40</option>
+                        </select>
+                    </div>
+
+                    <div id="view-mode-toggle" class="view-mode-toggle" role="group" aria-label="View mode">
+                        <button id="view-grid-btn" class="view-mode-btn is-active" type="button" data-view="grid"
+                            aria-pressed="true" title="Compact grid view">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <rect x="3" y="3" width="7" height="7" />
+                                <rect x="14" y="3" width="7" height="7" />
+                                <rect x="14" y="14" width="7" height="7" />
+                                <rect x="3" y="14" width="7" height="7" />
+                            </svg>
+                            <span>Grid</span>
+                        </button>
+                        <button id="view-list-btn" class="view-mode-btn" type="button" data-view="list"
+                            aria-pressed="false" title="Compact list view">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <line x1="8" y1="6" x2="21" y2="6" />
+                                <line x1="8" y1="12" x2="21" y2="12" />
+                                <line x1="8" y1="18" x2="21" y2="18" />
+                                <line x1="3" y1="6" x2="3.01" y2="6" />
+                                <line x1="3" y1="12" x2="3.01" y2="12" />
+                                <line x1="3" y1="18" x2="3.01" y2="18" />
+                            </svg>
+                            <span>List</span>
+                        </button>
+                    </div>
+                </div>
             </div>
 
             <p id="library-status" class="form-message" role="status" aria-live="polite" hidden></p>
@@ -131,21 +180,25 @@
                 </h3>
 
                 <p id="library-empty-message" class="muted">
-                    There are no published books on this page.
+                    There are no published books matching your current selection.
                 </p>
+
+                <button id="empty-reset-filters" class="button button-secondary" type="button" hidden>
+                    Reset filters
+                </button>
             </div>
 
             <div id="book-grid" class="book-grid" aria-busy="false"></div>
 
             <nav id="pagination" class="pagination" aria-label="Book pages" hidden>
                 <button id="previous-page" class="button button-secondary" type="button">
-                    Previous
+                    ← Previous
                 </button>
 
                 <span id="page-indicator" class="page-indicator"></span>
 
                 <button id="next-page" class="button button-secondary" type="button">
-                    Next
+                    Next →
                 </button>
             </nav>
         </section>

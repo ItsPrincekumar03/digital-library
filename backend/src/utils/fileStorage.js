@@ -1,38 +1,33 @@
 const fs = require('fs/promises');
 const path = require('path');
 
-const privateUploadDirectory = path.resolve(
-    __dirname,
-    '..',
-    '..',
-    '..',
-    'uploads',
-    'private'
-);
-
-const publicUploadDirectory = path.resolve(
-    __dirname,
-    '..',
-    '..',
-    '..',
-    'uploads',
-    'public'
-);
+function getStorageRoot() {
+    if (process.env.STORAGE_ROOT && typeof process.env.STORAGE_ROOT === 'string' && process.env.STORAGE_ROOT.trim()) {
+        return path.resolve(process.env.STORAGE_ROOT.trim());
+    }
+    return path.resolve(
+        __dirname,
+        '..',
+        '..',
+        '..',
+        'uploads'
+    );
+}
 
 function getPrivateUploadDirectory() {
-    return privateUploadDirectory;
+    return path.join(getStorageRoot(), 'private');
 }
 
 function getPublicUploadDirectory() {
-    return publicUploadDirectory;
+    return path.join(getStorageRoot(), 'public');
 }
 
 async function ensurePrivateUploadDirectory() {
-    await fs.mkdir(privateUploadDirectory, { recursive: true });
+    await fs.mkdir(getPrivateUploadDirectory(), { recursive: true });
 }
 
 async function ensurePublicUploadDirectory() {
-    await fs.mkdir(publicUploadDirectory, { recursive: true });
+    await fs.mkdir(getPublicUploadDirectory(), { recursive: true });
 }
 
 function resolveInsideDir(baseDir, fileName, errorMessage) {
@@ -49,11 +44,11 @@ function resolveInsideDir(baseDir, fileName, errorMessage) {
 }
 
 function resolvePrivatePdfPath(storedFileName) {
-    return resolveInsideDir(privateUploadDirectory, storedFileName, 'Invalid private file path.');
+    return resolveInsideDir(getPrivateUploadDirectory(), storedFileName, 'Invalid private file path.');
 }
 
 function resolvePublicPdfPath(storedFileName) {
-    return resolveInsideDir(publicUploadDirectory, storedFileName, 'Invalid public file path.');
+    return resolveInsideDir(getPublicUploadDirectory(), storedFileName, 'Invalid public file path.');
 }
 
 // Module 13.2 — processed-text files live next to the public PDFs and share
@@ -66,7 +61,7 @@ function buildPublicProcessedName(storedPdfName) {
 }
 
 function resolvePublicProcessedPath(processedFileName) {
-    return resolveInsideDir(publicUploadDirectory, processedFileName, 'Invalid processed file path.');
+    return resolveInsideDir(getPublicUploadDirectory(), processedFileName, 'Invalid processed file path.');
 }
 
 // Module 27.5 — private processed-text files share the same strict guard inside uploads/private.
@@ -77,7 +72,7 @@ function buildPrivateProcessedName(storedFileName) {
 }
 
 function resolvePrivateProcessedPath(processedFileName) {
-    return resolveInsideDir(privateUploadDirectory, processedFileName, 'Invalid private processed file path.');
+    return resolveInsideDir(getPrivateUploadDirectory(), processedFileName, 'Invalid private processed file path.');
 }
 
 // Module 27.5 — cover files live next to the stored book file ('<uuid>.cover.<ext>').
@@ -89,11 +84,11 @@ function buildCoverFileName(storedFileName, ext = '.png') {
 }
 
 function resolvePublicCoverPath(coverFileName) {
-    return resolveInsideDir(publicUploadDirectory, coverFileName, 'Invalid public cover path.');
+    return resolveInsideDir(getPublicUploadDirectory(), coverFileName, 'Invalid public cover path.');
 }
 
 function resolvePrivateCoverPath(coverFileName) {
-    return resolveInsideDir(privateUploadDirectory, coverFileName, 'Invalid private cover path.');
+    return resolveInsideDir(getPrivateUploadDirectory(), coverFileName, 'Invalid private cover path.');
 }
 
 // Module 13.3 — extracted image files live in a per-document directory next
@@ -107,13 +102,14 @@ function buildPublicImagesDirName(storedPdfName) {
 }
 
 function resolvePublicImagesDir(dirName) {
-    return resolveInsideDir(publicUploadDirectory, dirName, 'Invalid images directory path.');
+    return resolveInsideDir(getPublicUploadDirectory(), dirName, 'Invalid images directory path.');
 }
 
 function resolvePublicImagePath(dirName, fileName) {
     const safeDirName = path.basename(String(dirName || ''));
     const safeFileName = path.basename(String(fileName || ''));
-    const resolvedDir = path.resolve(publicUploadDirectory, safeDirName);
+    const basePublicDir = getPublicUploadDirectory();
+    const resolvedDir = path.resolve(basePublicDir, safeDirName);
     const resolvedPath = path.resolve(resolvedDir, safeFileName);
 
     if (!resolvedPath.startsWith(resolvedDir + path.sep)) {
@@ -130,13 +126,14 @@ function buildPrivateImagesDirName(storedFileName) {
 }
 
 function resolvePrivateImagesDir(dirName) {
-    return resolveInsideDir(privateUploadDirectory, dirName, 'Invalid private images directory path.');
+    return resolveInsideDir(getPrivateUploadDirectory(), dirName, 'Invalid private images directory path.');
 }
 
 function resolvePrivateImagePath(dirName, fileName) {
     const safeDirName = path.basename(String(dirName || ''));
     const safeFileName = path.basename(String(fileName || ''));
-    const resolvedDir = path.resolve(privateUploadDirectory, safeDirName);
+    const basePrivateDir = getPrivateUploadDirectory();
+    const resolvedDir = path.resolve(basePrivateDir, safeDirName);
     const resolvedPath = path.resolve(resolvedDir, safeFileName);
 
     if (!resolvedPath.startsWith(resolvedDir + path.sep)) {
@@ -182,6 +179,7 @@ async function deleteFileIfExists(filePath) {
 }
 
 module.exports = {
+    getStorageRoot,
     getPrivateUploadDirectory,
     getPublicUploadDirectory,
     ensurePrivateUploadDirectory,

@@ -31,7 +31,9 @@ CREATE TABLE users (
     role_id        BIGINT UNSIGNED NOT NULL,
     full_name      VARCHAR(150) NOT NULL,
     email          VARCHAR(191) NOT NULL,
-    password_hash  VARCHAR(255) NOT NULL,
+    password_hash  VARCHAR(255) NULL,
+    google_sub     VARCHAR(255) NULL,
+    email_verified TINYINT(1) NOT NULL DEFAULT 0,
     is_active      TINYINT(1) NOT NULL DEFAULT 1,
     refresh_token  VARCHAR(255) NULL,
     created_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -39,6 +41,7 @@ CREATE TABLE users (
                      ON UPDATE CURRENT_TIMESTAMP,
 
     CONSTRAINT uq_users_email UNIQUE (email),
+    CONSTRAINT uq_users_google_sub UNIQUE (google_sub),
 
     CONSTRAINT fk_users_role
         FOREIGN KEY (role_id) REFERENCES roles(role_id)
@@ -475,4 +478,26 @@ CREATE TABLE IF NOT EXISTS private_saved_books (
     CONSTRAINT fk_private_saved_books_book
         FOREIGN KEY (book_id) REFERENCES books(book_id)
         ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB;
+
+-- =====================================================
+-- 19. email_verification_tokens (Module 30.5.5.6: Gmail verification)
+-- =====================================================
+CREATE TABLE IF NOT EXISTS email_verification_tokens (
+    token_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT UNSIGNED NOT NULL,
+    token_hash CHAR(64) NOT NULL,
+    expires_at DATETIME NOT NULL,
+    used_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_email_verification_user
+        FOREIGN KEY (user_id) REFERENCES users(user_id)
+        ON DELETE CASCADE ON UPDATE CASCADE,
+
+    CONSTRAINT uq_email_verification_token_hash
+        UNIQUE (token_hash),
+
+    INDEX idx_email_verification_user_id (user_id),
+    INDEX idx_email_verification_expires_at (expires_at)
 ) ENGINE=InnoDB;

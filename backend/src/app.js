@@ -85,12 +85,33 @@ app.use('/api/chapters', chapterRoutes);
 app.use('/api/private-library', privateLibraryRoutes);
 
 // -----------------------------
+// Frontend Static Serving (Module 30.2)
+// -----------------------------
+const path = require('path');
+const frontendRoot = path.resolve(__dirname, '..', '..', 'frontend');
+app.use(express.static(frontendRoot, { index: 'index.html', maxAge: 0 }));
+
+// Root route fallback to index.html
+app.get('/', (req, res) => {
+    res.sendFile(path.join(frontendRoot, 'index.html'));
+});
+
+// -----------------------------
 // 404 Handler
 // -----------------------------
 app.use((req, res) => {
-    res.status(404).json({
-        success: false,
-        message: 'Route not found.',
+    if (req.path.startsWith('/api/')) {
+        return res.status(404).json({
+            success: false,
+            message: 'Route not found.',
+        });
+    }
+
+    const notFoundPage = path.join(frontendRoot, '404.html');
+    res.status(404).sendFile(notFoundPage, (err) => {
+        if (err) {
+            res.status(404).send('Page not found');
+        }
     });
 });
 

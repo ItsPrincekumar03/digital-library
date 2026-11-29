@@ -13,9 +13,9 @@
     <link rel="stylesheet" href="css/base.css">
     <link rel="stylesheet" href="css/layout.css">
     <link rel="stylesheet" href="css/components.css">
-    <link rel="stylesheet" href="css/private-library.css">
+    <link rel="stylesheet" href="css/private-library.css?v=20261129">
 
-    <script type="module" src="js/router.js"></script>
+    <script type="module" src="js/router.js?v=20261129"></script>
 </head>
 
 <body data-page="private-library" data-access="auth">
@@ -24,11 +24,9 @@
     <main class="container page-main private-library-page">
         <header class="private-library-heading">
             <p class="eyebrow">Personal collection</p>
-
             <h1>Private Library</h1>
-
             <p class="muted">
-                Upload and manage books that belong only to your account.
+                Upload PDFs and manage books saved from the Public Library.
             </p>
         </header>
 
@@ -36,76 +34,127 @@
             <div class="private-section-header">
                 <div>
                     <h2 id="upload-heading">Upload Book</h2>
-
-                    <p class="muted">
-                        Upload a PDF book to your personal library. Your uploads are not added to the public library.
+                    <p class="muted private-upload-subtitle">
+                        PDF only (.pdf) • Max 10 MB • Private to your account (not published to the public library).
                     </p>
                 </div>
             </div>
 
             <form id="private-upload-form" enctype="multipart/form-data">
-                <div class="form-field format-selector-wrap">
-                    <p class="format-info-badge" id="private-format-info">
-                        <strong>Supported upload format: PDF only (.pdf)</strong> ? Max file size: 10 MB. Supports both Original PDF view and PDF-derived EPUB-style reflowable reading.
-                    </p>
-                </div>
-
                 <div class="private-form-grid">
                     <div class="form-field">
-                        <label for="private-title">Title</label>
+                        <label for="private-title">Book Title <span class="muted">(optional)</span></label>
                         <input id="private-title" name="title" type="text" maxlength="255" autocomplete="off"
                             placeholder="Optional title">
                     </div>
 
                     <div class="form-field">
                         <label for="private-file" id="private-file-label">
-                            PDF file
-                            <span aria-hidden="true">*</span>
+                            PDF File <span aria-hidden="true">*</span>
                         </label>
                         <input id="private-file" name="file" type="file" accept=".pdf,application/pdf" required>
+                        <small id="selected-file-info" class="field-hint" hidden></small>
                     </div>
 
                     <div class="form-field private-description-field">
-                        <label for="private-description">Description</label>
+                        <label for="private-description">Description <span class="muted">(optional)</span></label>
                         <input id="private-description" name="description" type="text" maxlength="1000"
-                            autocomplete="off" placeholder="Optional note">
+                            autocomplete="off" placeholder="Optional short note">
                     </div>
                 </div>
 
-                <div class="button-row">
+                <div class="private-upload-footer">
                     <button id="upload-button" class="button button-primary" type="submit">
                         Upload PDF
                     </button>
+                    <p id="upload-message" class="form-message private-upload-status" role="status" aria-live="polite" hidden></p>
                 </div>
-
-                <p id="upload-message" class="form-message" role="status" aria-live="polite" hidden></p>
             </form>
         </section>
+
+        <!-- SAVED PUBLIC BOOKS -->
         <section id="saved-books-section" class="private-library-section" aria-labelledby="saved-books-heading">
             <div class="results-heading-row">
-                <h2 id="saved-books-heading">Saved Public Books</h2>
+                <div class="results-title-group">
+                    <h2 id="saved-books-heading">Saved Public Books</h2>
+                    <p id="saved-results-summary" class="muted" aria-live="polite"></p>
+                </div>
 
-                <p id="saved-results-summary" class="muted" aria-live="polite"></p>
+                <div id="saved-view-toggle" class="view-mode-toggle" role="group" aria-label="Saved books view mode">
+                    <button id="saved-view-list-btn" class="view-mode-btn is-active" type="button" data-view="list" aria-pressed="true" title="Compact list view">
+                        List
+                    </button>
+                    <button id="saved-view-grid-btn" class="view-mode-btn" type="button" data-view="grid" aria-pressed="false" title="Compact grid view">
+                        Grid
+                    </button>
+                </div>
+            </div>
+
+            <div class="private-toolbar" aria-label="Filter saved public books">
+                <input id="saved-search" class="private-toolbar-search" type="search" maxlength="200" autocomplete="off"
+                    placeholder="Search saved books by title, author, or description" aria-label="Search saved books">
+                <select id="saved-format-filter" aria-label="Filter saved books by format">
+                    <option value="">All formats</option>
+                    <option value="PDF">PDF</option>
+                    <option value="EPUB">EPUB</option>
+                </select>
+                <select id="saved-sort-filter" aria-label="Sort saved books">
+                    <option value="newest">Recently added</option>
+                    <option value="oldest">Oldest first</option>
+                    <option value="title_asc">Title A–Z</option>
+                    <option value="title_desc">Title Z–A</option>
+                </select>
+                <button id="saved-reset-filters" class="button button-secondary private-reset-btn" type="button" hidden>
+                    Reset
+                </button>
             </div>
 
             <div id="saved-books-message" class="form-message" role="status" aria-live="polite" hidden></div>
 
             <div id="saved-books-empty" class="card empty-state" hidden>
-                <h3>No saved public books yet</h3>
-
-                <p class="muted">
-                    Browse the <a href="library.html">Public Library</a> and click "Save to My Library" to keep books here for quick access.
+                <h3 id="saved-empty-title">No saved public books yet</h3>
+                <p id="saved-empty-message" class="muted">
+                    Browse the <a href="library.html">Public Library</a> and click "Save" to keep books here for quick access.
                 </p>
             </div>
 
             <div id="saved-books-list" class="private-file-list" aria-busy="false"></div>
         </section>
 
+        <!-- MY UPLOADED BOOKS -->
         <section class="private-library-results private-library-section" aria-labelledby="private-files-heading">
             <div class="results-heading-row">
-                <h2 id="private-files-heading">My Uploaded Books</h2>
+                <div class="results-title-group">
+                    <h2 id="private-files-heading">My Uploaded Books</h2>
+                    <p id="private-results-summary" class="muted" aria-live="polite"></p>
+                </div>
 
-                <p id="private-results-summary" class="muted" aria-live="polite"></p>
+                <div id="private-view-toggle" class="view-mode-toggle" role="group" aria-label="Uploaded books view mode">
+                    <button id="private-view-list-btn" class="view-mode-btn is-active" type="button" data-view="list" aria-pressed="true" title="Compact list view">
+                        List
+                    </button>
+                    <button id="private-view-grid-btn" class="view-mode-btn" type="button" data-view="grid" aria-pressed="false" title="Compact grid view">
+                        Grid
+                    </button>
+                </div>
+            </div>
+
+            <div class="private-toolbar" aria-label="Filter uploaded books">
+                <input id="private-search" class="private-toolbar-search" type="search" maxlength="200" autocomplete="off"
+                    placeholder="Search uploaded books by title or description" aria-label="Search uploaded books">
+                <select id="private-filter" aria-label="Filter uploaded books">
+                    <option value="all">All uploads</option>
+                    <option value="recent">Recently uploaded (30 days)</option>
+                </select>
+                <select id="private-sort-filter" aria-label="Sort uploaded books">
+                    <option value="newest">Recently added</option>
+                    <option value="oldest">Oldest first</option>
+                    <option value="title_asc">Title A–Z</option>
+                    <option value="title_desc">Title Z–A</option>
+                </select>
+                <button id="private-reset-filters" class="button button-secondary private-reset-btn" type="button" hidden>
+                    Reset
+                </button>
             </div>
 
             <div id="private-loading" class="loading-state" role="status" aria-live="polite">
@@ -115,10 +164,9 @@
             <div id="private-error" class="form-message error-message" role="alert" hidden></div>
 
             <div id="private-empty" class="card empty-state" hidden>
-                <h3>No private books yet</h3>
-
-                <p class="muted">
-                    Upload a PDF to start building your personal library.
+                <h3 id="private-empty-title">No private books yet</h3>
+                <p id="private-empty-message" class="muted">
+                    Upload a PDF above to start building your personal library.
                 </p>
             </div>
 

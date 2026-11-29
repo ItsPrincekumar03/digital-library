@@ -428,7 +428,53 @@ async function applyMigrations(connection, expectedDatabase) {
         console.log('[MIGRATE] private_saved_books table already exists.');
     }
 
-    console.log(`[MIGRATE] Incremental migrations completed for "${expectedDatabase}".`);
+    // Google Sign-In: allow NULL password_hash (Module 30.5.5)
+    await connection.query('ALTER TABLE users MODIFY COLUMN password_hash VARCHAR(255) NULL');
+
+    // Google Sign-In: add google_sub column to users table (Module 30.5.5)
+    await ensureColumn(
+        connection, expectedDatabase, 'users', 'google_sub',
+        { columnType: 'varchar(255)', nullable: 'YES' },
+        'ALTER TABLE users ADD COLUMN google_sub VARCHAR(255) NULL'
+    );
+
+    await ensureIndex(
+        connection, expectedDatabase, 'users', 'uq_users_google_sub',
+        ['google_sub'], true,
+        'CREATE UNIQUE INDEX uq_users_google_sub ON users (google_sub)'
+    );
+
+    // Gmail Verification: add email_verified column to users table (Module 30.5.5.7)
+    await ensureColumn(
+        connection, expectedDatabase, 'users', 'email_verified',
+        { columnType: 'tinyint(1)', nullable: 'NO', defaultValue: '0' },
+        'ALTER TABLE users ADD COLUMN email_verified TINYINT(1) NOT NULL DEFAULT 0'
+    );
+
+    // Gmail Verification: email_verification_tokens table (Module 30.5.5.7)
+    if (!(await tableExists(connection, expectedDatabase, 'email_verification_tokens'))) {
+        await connection.query(`
+            CREATE TABLE email_verification_tokens (
+                token_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                user_id BIGINT UNSIGNED NOT NULL,
+                token_hash CHAR(64) NOT NULL,
+                expires_at DATETIME NOT NULL,
+                used_at DATETIME NULL,
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                CONSTRAINT fk_email_verification_user
+                    FOREIGN KEY (user_id) REFERENCES users(user_id)
+                    ON DELETE CASCADE ON UPDATE CASCADE,
+                UNIQUE INDEX uq_email_verification_token_hash (token_hash),
+                INDEX idx_email_verification_user_id (user_id),
+                INDEX idx_email_verification_expires_at (expires_at)
+            ) ENGINE=InnoDB
+        `);
+        console.log('[MIGRATE] Created email_verification_tokens table.');
+    } else {
+        console.log('[MIGRATE] email_verification_tokens table already exists.');
+    }
+
+        console.log(`[MIGRATE] Incremental migrations completed for "${expectedDatabase}".`);
 }
 
 async function main() {

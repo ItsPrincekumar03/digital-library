@@ -1,6 +1,6 @@
 /* =========================================================
    DIGITAL LIBRARY — ADMIN PANEL
-   Module 11
+   Module 11 + UI/UX Enhancement
 ========================================================= */
 
 :root {
@@ -15,6 +15,12 @@
   --admin-danger: #c43c3c;
   --admin-shadow: 0 16px 40px rgba(21, 35, 60, 0.08);
   --admin-radius: 18px;
+  /* Reduced-motion support */
+  --admin-transition-dur: 150ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --admin-transition-dur: 0ms; }
 }
 
 /* =========================================================
@@ -1089,4 +1095,823 @@ main.admin-page .tab-content.is-active:not([hidden]) {
     .admin-book-filters .form-field:last-child {
         grid-column: auto;
     }
+}
+
+
+/* =========================================================
+   UI/UX ENHANCEMENTS — Book management dashboard
+   Added for improved visual design, accessibility, and UX
+========================================================= */
+
+/* ---- Improved book thumbnail ---- */
+.admin-book-thumb-wrap {
+  width: 44px;
+  height: 60px;
+  border-radius: 7px;
+  background: linear-gradient(135deg, #eef1f8 0%, #f5f7fc 100%);
+  box-shadow: 0 1px 4px rgba(21, 35, 60, 0.10);
+  transition: box-shadow var(--admin-transition-dur) ease;
+  flex-shrink: 0;
+}
+
+.admin-book-thumb-wrap:hover {
+  box-shadow: 0 3px 10px rgba(21, 35, 60, 0.15);
+}
+
+.admin-book-thumb-placeholder {
+  font-size: 1.3rem;
+  color: #c5ccdb;
+}
+
+/* ---- Improved status badges — with dot indicator ---- */
+.admin-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  position: relative;
+  cursor: default;
+}
+
+.admin-status-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.admin-status-draft .admin-status-dot {
+  background: #94a3b8;
+}
+
+.admin-status-published .admin-status-dot {
+  background: #16a34a;
+}
+
+.admin-status-archived .admin-status-dot {
+  background: #ef4444;
+}
+
+.admin-status-active .admin-status-dot {
+  background: #16a34a;
+}
+
+/* Capitalize status text properly */
+.admin-status-label {
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: capitalize;
+}
+
+/* Tooltip on status badge */
+.admin-status[title] {
+  cursor: help;
+}
+
+/* ---- Action buttons: improved layout & icons ---- */
+.admin-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  min-height: 34px;
+  padding: 0.4rem 0.75rem;
+  border-radius: 7px;
+  font-size: 0.84rem;
+  font-weight: 650;
+  white-space: nowrap;
+  transition:
+    background-color var(--admin-transition-dur) ease,
+    border-color var(--admin-transition-dur) ease,
+    box-shadow var(--admin-transition-dur) ease,
+    opacity var(--admin-transition-dur) ease;
+}
+
+.admin-action-btn svg {
+  flex-shrink: 0;
+  display: block;
+}
+
+.admin-action-btn:focus-visible {
+  outline: 3px solid rgba(49, 93, 181, 0.3);
+  outline-offset: 2px;
+}
+
+.admin-action-btn:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+/* ---- Book title cell: larger, clearer ---- */
+.admin-book-title-body > span:first-child {
+  font-weight: 650;
+  font-size: 0.95rem;
+  color: var(--admin-heading);
+  line-height: 1.35;
+}
+
+/* ---- Improved date cell ---- */
+.admin-date-cell {
+  white-space: nowrap;
+  font-size: 0.88rem;
+}
+
+.admin-date-cell .admin-date-label {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--admin-muted);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin-bottom: 0.1rem;
+}
+
+.admin-date-cell .admin-date-value {
+  color: var(--admin-heading);
+  font-weight: 500;
+}
+
+.admin-date-cell .admin-date-none {
+  color: #b0bac8;
+  font-style: italic;
+}
+
+/* ---- Table row hover improvement ---- */
+.admin-table tbody tr {
+  transition: background-color var(--admin-transition-dur) ease;
+}
+
+.admin-table tbody tr:hover {
+  background: #f5f8ff;
+}
+
+/* ---- Table header sort indicator ---- */
+.admin-table th[aria-sort] {
+  cursor: pointer;
+  user-select: none;
+}
+
+.admin-table th[aria-sort]:hover {
+  background: #eef2f9;
+}
+
+.admin-th-sort-icon {
+  display: inline-block;
+  margin-left: 0.3rem;
+  font-size: 0.75rem;
+  opacity: 0.55;
+  vertical-align: middle;
+}
+
+th[aria-sort="ascending"] .admin-th-sort-icon,
+th[aria-sort="descending"] .admin-th-sort-icon {
+  opacity: 1;
+  color: var(--admin-primary);
+}
+
+/* ---- Confirmation dialog ---- */
+#admin-confirm-dialog {
+  width: min(420px, calc(100vw - 2rem));
+  max-width: 420px;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 24px 72px rgba(15, 23, 42, 0.26);
+  overflow: hidden;
+}
+
+#admin-confirm-dialog::backdrop {
+  background: rgba(17, 24, 39, 0.52);
+  backdrop-filter: blur(3px);
+}
+
+.admin-confirm-shell {
+  display: flex;
+  flex-direction: column;
+}
+
+.admin-confirm-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.85rem;
+  padding: 1.35rem 1.35rem 0.75rem;
+}
+
+.admin-confirm-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+}
+
+.admin-confirm-icon-warn {
+  background: #fff7ed;
+  color: #c26200;
+}
+
+.admin-confirm-icon-danger {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.admin-confirm-icon-info {
+  background: #eff6ff;
+  color: var(--admin-primary);
+}
+
+.admin-confirm-title {
+  margin: 0 0 0.25rem;
+  font-size: 1.08rem;
+  font-weight: 750;
+  color: var(--admin-heading);
+  line-height: 1.3;
+}
+
+.admin-confirm-body {
+  padding: 0 1.35rem 1.25rem;
+}
+
+.admin-confirm-desc {
+  margin: 0;
+  font-size: 0.93rem;
+  color: #475569;
+  line-height: 1.6;
+}
+
+.admin-confirm-desc strong {
+  color: var(--admin-heading);
+  font-weight: 700;
+}
+
+.admin-confirm-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  padding: 1rem 1.35rem;
+  border-top: 1px solid #edf0f4;
+  background: #fbfcfe;
+}
+
+@media (max-width: 480px) {
+  #admin-confirm-dialog {
+    border-radius: 14px;
+    width: calc(100vw - 1.5rem);
+  }
+
+  .admin-confirm-footer {
+    flex-direction: column-reverse;
+  }
+
+  .admin-confirm-footer .button {
+    width: 100%;
+  }
+}
+
+/* ---- Improved loading state for table ---- */
+.admin-table-wrap.is-loading {
+  opacity: 0.6;
+  pointer-events: none;
+  transition: opacity 200ms ease;
+}
+
+/* ---- Search input with icon wrapper ---- */
+.admin-book-search-input-wrap {
+  position: relative;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.admin-book-search-input-wrap input {
+  padding-left: 2.4rem;
+  width: 100%;
+}
+
+.admin-search-icon {
+  position: absolute;
+  top: 50%;
+  left: 0.65rem;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: #94a3b8;
+  display: flex;
+  align-items: center;
+}
+
+/* ---- Page size selector ---- */
+.admin-page-size-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.86rem;
+  color: var(--admin-muted);
+  flex-shrink: 0;
+}
+
+.admin-page-size-wrap select {
+  min-height: 34px;
+  padding: 0.3rem 0.6rem;
+  border: 1px solid #c9d1de;
+  border-radius: 7px;
+  background: #fff;
+  font: inherit;
+  font-size: 0.86rem;
+  cursor: pointer;
+}
+
+/* ---- Improved pagination bar ---- */
+.admin-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 1.1rem;
+  padding: 0.65rem 0;
+  flex-wrap: wrap;
+}
+
+.admin-pagination[hidden] {
+  display: none;
+}
+
+.admin-pagination-info {
+  font-size: 0.88rem;
+  color: var(--admin-muted);
+  flex: 1 1 auto;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.admin-pagination-buttons {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+@media (max-width: 540px) {
+  .admin-pagination {
+    justify-content: center;
+  }
+  .admin-pagination-info {
+    width: 100%;
+    flex: 1 1 100%;
+    text-align: center;
+  }
+}
+
+/* ---- Table column widths ---- */
+.admin-col-title  { width: 44%; min-width: 200px; }
+.admin-col-status { width: 12%; white-space: nowrap; }
+.admin-col-date   { width: 14%; white-space: nowrap; }
+.admin-col-actions { width: 30%; }
+
+/* ---- Table header style: clickable columns ---- */
+.admin-table thead th {
+  cursor: default;
+}
+
+.admin-table thead .admin-col-title,
+.admin-table thead .admin-col-status,
+.admin-table thead .admin-col-date {
+  cursor: pointer;
+}
+
+/* ---- Format badge improvements ---- */
+.admin-book-badge-format {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 0.1rem 0.45rem;
+  border-radius: 4px;
+  background: #e9edf5;
+  color: #3d4f6b;
+  text-transform: uppercase;
+}
+
+/* ---- Align header & button ---- */
+@media (min-width: 760px) {
+  .admin-section-header {
+    align-items: center;
+  }
+}
+
+/* ---- Button-saved visual update ---- */
+.button-saved {
+  border-color: #a7f3d0;
+  background: #ecfdf5;
+  color: #065f46;
+  font-weight: 700;
+}
+
+/* ---- Results bar: page size on the right ---- */
+.admin-results-bar {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* ---- Book title cell: improved alignment ---- */
+.admin-book-title-cell {
+  align-items: flex-start;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.admin-book-title-body {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+.admin-book-title-body > span:first-child {
+  display: block;
+  font-weight: 650;
+  font-size: 0.95rem;
+  color: var(--admin-heading);
+  line-height: 1.35;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+/* ---- Clickable book title button ---- */
+.admin-book-title-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--admin-heading);
+  font: inherit;
+  font-weight: 650;
+  font-size: 0.95rem;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  transition: color var(--admin-transition-dur) ease;
+}
+
+.admin-book-title-link:hover {
+  color: var(--admin-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.admin-book-title-link:focus-visible {
+  outline: 3px solid rgba(49, 93, 181, 0.3);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* =========================================================
+   COMPACT BOOK TABLE ROWS & MORE (⋮) ACTION MENU
+========================================================= */
+
+#tab-books .admin-table th {
+  padding: 0.65rem 0.9rem;
+}
+
+#tab-books .admin-table tbody td {
+  padding: 0.55rem 0.9rem;
+  vertical-align: middle;
+}
+
+#tab-books .admin-book-title-cell {
+  align-items: center;
+  gap: 0.7rem;
+}
+
+#tab-books .admin-book-thumb-wrap {
+  width: 38px;
+  height: 52px;
+  border-radius: 6px;
+}
+
+#tab-books .admin-book-title-body {
+  gap: 0.2rem;
+}
+
+#tab-books .admin-book-title-link {
+  font-size: 0.92rem;
+  line-height: 1.3;
+}
+
+#tab-books .admin-book-badge {
+  padding: 0.1rem 0.45rem;
+  font-size: 0.73rem;
+}
+
+#tab-books .admin-col-title  { width: 46%; min-width: 220px; }
+#tab-books .admin-col-status { width: 11%; }
+#tab-books .admin-col-date   { width: 15%; }
+#tab-books .admin-col-actions { width: 28%; white-space: nowrap; }
+
+#tab-books .admin-actions-cell {
+  white-space: nowrap;
+}
+
+#tab-books .admin-action-group {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+#tab-books .admin-action-btn {
+  min-height: 32px;
+  padding: 0.32rem 0.65rem;
+  font-size: 0.82rem;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+/* More (⋮) overflow menu */
+.admin-more-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.admin-more-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0.32rem 0.45rem;
+  border: 1px solid var(--admin-border);
+  border-radius: 7px;
+  background: #ffffff;
+  color: var(--admin-heading);
+  cursor: pointer;
+  transition:
+    background-color var(--admin-transition-dur) ease,
+    border-color var(--admin-transition-dur) ease;
+}
+
+.admin-more-trigger:hover,
+.admin-more-trigger[aria-expanded="true"] {
+  background: #f1f5f9;
+  border-color: #c5d0e0;
+}
+
+.admin-more-trigger:focus-visible {
+  outline: 3px solid rgba(49, 93, 181, 0.3);
+  outline-offset: 2px;
+}
+
+.admin-more-menu {
+  position: fixed;
+  z-index: 60;
+  min-width: 196px;
+  padding: 0.35rem;
+  border: 1px solid var(--admin-border);
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.admin-more-menu[hidden] {
+  display: none;
+}
+
+.admin-more-item {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  width: 100%;
+  min-height: 36px;
+  padding: 0.45rem 0.7rem;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--admin-heading);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--admin-transition-dur) ease, color var(--admin-transition-dur) ease;
+}
+
+.admin-more-item:hover:not(:disabled) {
+  background: #f1f5f9;
+}
+
+.admin-more-item:focus-visible {
+  outline: 2px solid rgba(49, 93, 181, 0.35);
+  outline-offset: -2px;
+  background: #f1f5f9;
+}
+
+.admin-more-item:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+
+.admin-more-item-warning {
+  color: #9a5800;
+}
+
+.admin-more-item-warning:hover:not(:disabled) {
+  background: #fff7ed;
+}
+
+.admin-more-item-danger {
+  color: var(--admin-danger);
+}
+
+.admin-more-item-danger:hover:not(:disabled) {
+  background: #fef2f2;
+}
+
+.admin-more-item-saved {
+  color: #065f46;
+  background: #ecfdf5;
+}
+
+.admin-more-item svg {
+  flex-shrink: 0;
+}
+
+.admin-more-divider {
+  height: 1px;
+  margin: 0.2rem 0.35rem;
+  background: #edf0f4;
+}
+
+@media (max-width: 1023px) {
+  #tab-books .admin-actions-cell {
+    white-space: normal;
+  }
+
+  #tab-books .admin-action-group {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 900px) {
+  #tab-books .admin-action-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    padding-top: 0.45rem;
+    border-top: 1px solid #edf0f4;
+  }
+
+  #tab-books .admin-action-group .button {
+    width: auto;
+    min-height: 38px;
+  }
+
+  .admin-more-trigger {
+    min-width: 38px;
+    min-height: 38px;
+  }
+
+  .admin-more-item {
+    min-height: 42px;
+  }
+}
+
+/* ---- Typed DELETE confirmation inside confirm dialog ---- */
+.admin-confirm-input-wrap {
+  margin-top: 1rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid #edf0f4;
+}
+
+.admin-confirm-input-wrap[hidden] {
+  display: none;
+}
+
+.admin-confirm-input-wrap label {
+  display: block;
+  margin-bottom: 0.45rem;
+  font-size: 0.88rem;
+  font-weight: 650;
+  color: var(--admin-heading);
+}
+
+.admin-confirm-input-wrap input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid #cdd6e3;
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--admin-heading);
+  font: inherit;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+}
+
+.admin-confirm-input-wrap input:focus {
+  border-color: var(--admin-danger);
+  box-shadow: 0 0 0 3px rgba(196, 60, 60, 0.16);
+  outline: none;
+}
+
+.admin-confirm-meta {
+  display: block;
+  margin: 0.65rem 0;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid #f1d0cc;
+  border-radius: 8px;
+  background: #fef7f6;
+  font-size: 0.88rem;
+  color: var(--admin-heading);
+}
+
+/* =========================================================
+   COMPACT AUTHOR & CATEGORY MANAGEMENT TABLES & TOOLBARS
+========================================================= */
+
+.admin-meta-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--admin-border);
+  border-radius: 12px;
+  background: #f8fafd;
+}
+
+.admin-meta-search {
+  min-width: 200px;
+  flex: 0 1 280px;
+  min-height: 36px;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid #c9d1de;
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--admin-heading);
+  font: inherit;
+  font-size: 0.88rem;
+}
+
+.admin-meta-search:focus-visible {
+  outline: 3px solid rgba(49, 93, 181, 0.2);
+  border-color: var(--admin-primary);
+}
+
+#tab-authors .admin-table th,
+#tab-categories .admin-table th {
+  padding: 0.6rem 0.9rem;
+}
+
+#tab-authors .admin-table tbody td,
+#tab-categories .admin-table tbody td {
+  padding: 0.5rem 0.9rem;
+  vertical-align: middle;
+}
+
+#tab-authors .admin-actions-cell,
+#tab-categories .admin-actions-cell {
+  white-space: nowrap;
+}
+
+#tab-authors .admin-action-group,
+#tab-categories .admin-action-group {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+#tab-authors .admin-action-btn,
+#tab-categories .admin-action-btn {
+  min-height: 32px;
+  padding: 0.32rem 0.65rem;
+  font-size: 0.82rem;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+@media (max-width: 767px) {
+  .admin-meta-search {
+    width: 100%;
+    flex: 1 1 100%;
+  }
+
+  #tab-authors .admin-actions-cell,
+  #tab-categories .admin-actions-cell {
+    white-space: normal;
+  }
+
+  #tab-authors .admin-action-group,
+  #tab-categories .admin-action-group {
+    flex-wrap: wrap;
+  }
 }

@@ -14,9 +14,9 @@
     <link rel="stylesheet" href="css/base.css">
     <link rel="stylesheet" href="css/layout.css">
     <link rel="stylesheet" href="css/components.css">
-    <link rel="stylesheet" href="css/admin.css">
+    <link rel="stylesheet" href="css/admin.css?v=20261129c">
 
-    <script type="module" src="js/router.js"></script>
+    <script type="module" src="js/router.js?v=20261129c"></script>
 </head>
 
 <body data-page="admin" data-access="admin">
@@ -100,8 +100,13 @@
                                 </label>
 
                                 <div class="admin-book-search-row">
-                                    <input id="admin-book-search" name="search" type="search" maxlength="200"
-                                        autocomplete="off" placeholder="Search titles, authors, or descriptions">
+                                    <div class="admin-book-search-input-wrap">
+                                        <span class="admin-search-icon" aria-hidden="true">
+                                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+                                        </span>
+                                        <input id="admin-book-search" name="search" type="search" maxlength="200"
+                                            autocomplete="off" placeholder="Search titles, authors, or descriptions">
+                                    </div>
 
                                     <button class="button button-primary" type="submit">
                                         Search
@@ -162,6 +167,14 @@
                 <div class="admin-results-bar">
                     <p id="admin-books-summary" class="muted" aria-live="polite"></p>
                     <div id="admin-active-filters" class="admin-active-filters" aria-label="Active filters" hidden></div>
+                    <div class="admin-page-size-wrap">
+                        <label for="admin-page-size">Per page</label>
+                        <select id="admin-page-size" name="pageSize" aria-label="Books per page">
+                            <option value="10">10</option>
+                            <option value="20" selected>20</option>
+                            <option value="50">50</option>
+                        </select>
+                    </div>
                 </div>
 
                 <div id="books-message" class="form-message" role="status" aria-live="polite" hidden></div>
@@ -170,10 +183,16 @@
                     <table class="admin-table">
                         <thead>
                             <tr>
-                                <th scope="col">Title</th>
-                                <th scope="col">Status</th>
-                                <th scope="col">Publication date</th>
-                                <th scope="col" class="admin-actions-column">
+                                <th scope="col" class="admin-col-title" id="admin-th-title" aria-sort="none">
+                                    Title <span class="admin-th-sort-icon" aria-hidden="true">⇅</span>
+                                </th>
+                                <th scope="col" class="admin-col-status" id="admin-th-status" aria-sort="none">
+                                    Status <span class="admin-th-sort-icon" aria-hidden="true">⇅</span>
+                                </th>
+                                <th scope="col" class="admin-col-date" id="admin-th-date" aria-sort="none">
+                                    Published <span class="admin-th-sort-icon" aria-hidden="true">⇅</span>
+                                </th>
+                                <th scope="col" class="admin-col-actions admin-actions-column">
                                     Actions
                                 </th>
                             </tr>
@@ -184,15 +203,19 @@
                 </div>
 
                 <nav id="admin-books-pagination" class="pagination admin-pagination" aria-label="Admin book pages" hidden>
-                    <button id="admin-books-prev" class="button button-secondary" type="button">
-                        Previous
-                    </button>
+                    <div class="admin-pagination-buttons">
+                        <button id="admin-books-prev" class="button button-secondary" type="button">
+                            ← Previous
+                        </button>
+                    </div>
 
-                    <span id="admin-books-page-indicator" class="page-indicator"></span>
+                    <span id="admin-books-page-indicator" class="admin-pagination-info page-indicator"></span>
 
-                    <button id="admin-books-next" class="button button-secondary" type="button">
-                        Next
-                    </button>
+                    <div class="admin-pagination-buttons">
+                        <button id="admin-books-next" class="button button-secondary" type="button">
+                            Next →
+                        </button>
+                    </div>
                 </nav>
 
                 <div id="books-empty" class="admin-empty" hidden>
@@ -228,7 +251,18 @@
                     </button>
                 </div>
 
+                <div class="admin-meta-toolbar">
+                    <div id="authors-status-pills" class="admin-status-pills" role="group" aria-label="Filter authors by status">
+                        <button type="button" class="admin-status-pill is-active" data-status="ACTIVE" aria-pressed="true">Active</button>
+                        <button type="button" class="admin-status-pill" data-status="ARCHIVED" aria-pressed="false">Archived</button>
+                        <button type="button" class="admin-status-pill" data-status="ALL" aria-pressed="false">All</button>
+                    </div>
+                    <input id="authors-search" class="admin-meta-search" type="search" maxlength="150" autocomplete="off"
+                        placeholder="Search authors…" aria-label="Search authors">
+                </div>
+
                 <div id="authors-message" class="form-message" role="status" aria-live="polite" hidden></div>
+                <p id="authors-summary" class="muted" aria-live="polite"></p>
 
                 <div class="admin-table-wrap">
                     <table class="admin-table">
@@ -274,7 +308,18 @@
                     </button>
                 </div>
 
+                <div class="admin-meta-toolbar">
+                    <div id="categories-status-pills" class="admin-status-pills" role="group" aria-label="Filter categories by status">
+                        <button type="button" class="admin-status-pill is-active" data-status="ACTIVE" aria-pressed="true">Active</button>
+                        <button type="button" class="admin-status-pill" data-status="ARCHIVED" aria-pressed="false">Archived</button>
+                        <button type="button" class="admin-status-pill" data-status="ALL" aria-pressed="false">All</button>
+                    </div>
+                    <input id="categories-search" class="admin-meta-search" type="search" maxlength="100" autocomplete="off"
+                        placeholder="Search categories…" aria-label="Search categories">
+                </div>
+
                 <div id="categories-message" class="form-message" role="status" aria-live="polite" hidden></div>
+                <p id="categories-summary" class="muted" aria-live="polite"></p>
 
                 <div class="admin-table-wrap">
                     <table class="admin-table">
@@ -483,6 +528,39 @@
                 </button>
             </footer>
         </form>
+    </dialog>
+
+    <!-- CONFIRM DIALOG (Publish / Archive) -->
+    <dialog id="admin-confirm-dialog" aria-labelledby="admin-confirm-title" aria-describedby="admin-confirm-desc">
+        <div class="admin-confirm-shell">
+            <div class="admin-confirm-header">
+                <span id="admin-confirm-icon" class="admin-confirm-icon admin-confirm-icon-warn" aria-hidden="true">
+                    <!-- Icon injected by JS -->
+                </span>
+                <div>
+                    <h2 id="admin-confirm-title" class="admin-confirm-title"></h2>
+                </div>
+            </div>
+
+            <div class="admin-confirm-body">
+                <p id="admin-confirm-desc" class="admin-confirm-desc"></p>
+                <div id="admin-confirm-input-wrap" class="admin-confirm-input-wrap" hidden>
+                    <label for="admin-confirm-input" id="admin-confirm-input-label">
+                        Type <strong>DELETE</strong> to confirm
+                    </label>
+                    <input id="admin-confirm-input" type="text" autocomplete="off" spellcheck="false" placeholder="DELETE">
+                </div>
+            </div>
+
+            <div class="admin-confirm-footer">
+                <button id="admin-confirm-cancel" class="button button-secondary" type="button">
+                    Cancel
+                </button>
+                <button id="admin-confirm-ok" class="button button-primary" type="button">
+                    Confirm
+                </button>
+            </div>
+        </div>
     </dialog>
 
     <div id="site-footer"></div>

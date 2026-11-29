@@ -18,6 +18,11 @@ const FORMAT_CONFIG = {
 
 const currentFormat = "PDF";
 
+let allSavedBooks = [];
+let allPrivateFiles = [];
+let savedViewState = { search: "", fileFormat: "", sort: "newest", view: "list" };
+let privateViewState = { search: "", filter: "all", sort: "newest", view: "list" };
+
 function element(id) {
     return document.getElementById(id);
 }
@@ -485,6 +490,68 @@ function renderSavedBooks(savedBooks) {
     }
 }
 
+function sortCollection(items, sortKey, dateField, titleField = "title") {
+    const copy = [...items];
+    copy.sort((a, b) => {
+        if (sortKey === "title_asc") {
+            return String(a?.[titleField] || "").localeCompare(String(b?.[titleField] || ""));
+        }
+        if (sortKey === "title_desc") {
+            return String(b?.[titleField] || "").localeCompare(String(a?.[titleField] || ""));
+        }
+        const timeA = new Date(a?.[dateField] || 0).getTime() || 0;
+        const timeB = new Date(b?.[dateField] || 0).getTime() || 0;
+        return sortKey === "oldest" ? timeA - timeB : timeB - timeA;
+    });
+    return copy;
+}
+
+function applySavedFiltersAndRender() {
+    const list = element("saved-books-list");
+    const resetBtn = element("saved-reset-filters");
+    const emptyTitle = element("saved-empty-title");
+    const emptyMsg = element("saved-empty-message");
+
+    if (list) {
+        list.classList.toggle("is-grid-view", savedViewState.view === "grid");
+    }
+
+    const hasFilters = Boolean(savedViewState.search || savedViewState.fileFormat);
+    if (resetBtn) {
+        resetBtn.hidden = !hasFilters && savedViewState.sort === "newest";
+    }
+
+    const q = savedViewState.search.trim().toLowerCase();
+    const filtered = allSavedBooks.filter((book) => {
+        if (savedViewState.fileFormat) {
+            const fmt = String(book?.file_format || "").toUpperCase();
+            if (fmt !== savedViewState.fileFormat) return false;
+        }
+        if (q) {
+            const title = String(book?.title || "").toLowerCase();
+            const desc = String(book?.description || "").toLowerCase();
+            const authors = Array.isArray(book?.authors)
+                ? book.authors.map((a) => String(a?.name || "")).join(" ").toLowerCase()
+                : "";
+            if (!title.includes(q) && !desc.includes(q) && !authors.includes(q)) {
+                return false;
+            }
+        }
+        return true;
+    });
+
+    const sorted = sortCollection(filtered, savedViewState.sort, "saved_at");
+    renderSavedBooks(sorted);
+
+    if (sorted.length === 0 && allSavedBooks.length > 0) {
+        if (emptyTitle) emptyTitle.textContent = "No matching saved books";
+        if (emptyMsg) emptyMsg.textContent = "No saved public books match your current search or filter.";
+    } else if (sorted.length === 0) {
+        if (emptyTitle) emptyTitle.textContent = "No saved public books yet";
+        if (emptyMsg) emptyMsg.innerHTML = 'Browse the <a href="library.html">Public Library</a> and click "Save" to keep books here for quick access.';
+    }
+}
+
 function renderPrivateFiles(privateFiles) {
     const list = element("private-file-list");
     const empty = element("private-empty");
@@ -507,6 +574,48 @@ function renderPrivateFiles(privateFiles) {
     }
 }
 
+function applyPrivateFiltersAndRender() {
+    const list = element("private-file-list");
+    const resetBtn = element("private-reset-filters");
+    const emptyTitle = element("private-empty-title");
+    const emptyMsg = element("private-empty-message");
+
+    if (list) {
+        list.classList.toggle("is-grid-view", privateViewState.view === "grid");
+    }
+
+    const hasFilters = Boolean(privateViewState.search || privateViewState.filter !== "all");
+    if (resetBtn) {
+        resetBtn.hidden = !hasFilters && privateViewState.sort === "newest";
+    }
+
+    const q = privateViewState.search.trim().toLowerCase();
+    const thirtyDaysAgo = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    const filtered = allPrivateFiles.filter((file) => {
+        if (privateViewState.filter === "recent") {
+            const uploadedTime = new Date(file?.created_at || 0).getTime() || 0;
+            if (uploadedTime < thirtyDaysAgo) return false;
+        }
+        if (q) {
+            const title = String(file?.title || "").toLowerCase();
+            const desc = String(file?.description || "").toLowerCase();
+            if (!title.includes(q) && !desc.includes(q)) return false;
+        }
+        return true;
+    });
+
+    const sorted = sortCollection(filtered, privateViewState.sort, "created_at");
+    renderPrivateFiles(sorted);
+
+    if (sorted.length === 0 && allPrivateFiles.length > 0) {
+        if (emptyTitle) emptyTitle.textContent = "No matching uploaded books";
+        if (emptyMsg) emptyMsg.textContent = "No uploaded books match your current search or filter.";
+    } else if (sorted.length === 0) {
+        if (emptyTitle) emptyTitle.textContent = "No private books yet";
+        if (emptyMsg) emptyMsg.textContent = "Upload a PDF above to start building your personal library.";
+    }
+}
+
 async function loadPrivateFiles() {
     const loading = element("private-loading");
     const errorBox = element("private-error");
@@ -525,8 +634,10 @@ async function loadPrivateFiles() {
         }
 
         const savedBooks = Array.isArray(response?.data?.savedBooks) ? response.data.savedBooks : [];
-        renderSavedBooks(savedBooks);
-        renderPrivateFiles(privateFiles);
+        allSavedBooks = savedBooks;
+        allPrivateFiles = privateFiles;
+        applySavedFiltersAndRender();
+        applyPrivateFiltersAndRender();
     } catch (error) {
         list.replaceChildren();
         element("private-empty").hidden = true;
@@ -546,16 +657,23 @@ function bindUploadForm() {
     if (fileInput) {
         fileInput.accept = FORMAT_CONFIG.PDF.accept;
         fileInput.addEventListener("change", async () => {
+            const fileInfo = element("selected-file-info");
             const file = fileInput.files && fileInput.files[0];
             if (!file) {
+                if (fileInfo) fileInfo.hidden = true;
                 return;
             }
             const validation = await validateUploadFile(file);
             if (!validation.valid) {
                 showMessage(message, validation.message, "error");
                 fileInput.value = "";
+                if (fileInfo) fileInfo.hidden = true;
             } else {
                 showMessage(message, "");
+                if (fileInfo) {
+                    fileInfo.textContent = `Selected: ${file.name} (${formatSize(file.size)})`;
+                    fileInfo.hidden = false;
+                }
             }
         });
     }
@@ -593,6 +711,8 @@ function bindUploadForm() {
             await api.post("/private-library/upload", formData);
 
             form.reset();
+            const fileInfo = element("selected-file-info");
+            if (fileInfo) fileInfo.hidden = true;
             setFormat(currentFormat);
             showMessage(message, `${currentFormat} uploaded successfully.`, "success");
             await loadPrivateFiles();
@@ -604,8 +724,89 @@ function bindUploadForm() {
     });
 }
 
+function syncToggleButtons(listBtnId, gridBtnId, view) {
+    const listBtn = element(listBtnId);
+    const gridBtn = element(gridBtnId);
+    const isGrid = view === "grid";
+    if (listBtn) {
+        listBtn.classList.toggle("is-active", !isGrid);
+        listBtn.setAttribute("aria-pressed", !isGrid ? "true" : "false");
+    }
+    if (gridBtn) {
+        gridBtn.classList.toggle("is-active", isGrid);
+        gridBtn.setAttribute("aria-pressed", isGrid ? "true" : "false");
+    }
+}
+
+function bindLibraryControls() {
+    element("saved-search")?.addEventListener("input", (e) => {
+        savedViewState.search = e.target.value || "";
+        applySavedFiltersAndRender();
+    });
+    element("saved-format-filter")?.addEventListener("change", (e) => {
+        savedViewState.fileFormat = e.target.value || "";
+        applySavedFiltersAndRender();
+    });
+    element("saved-sort-filter")?.addEventListener("change", (e) => {
+        savedViewState.sort = e.target.value || "newest";
+        applySavedFiltersAndRender();
+    });
+    element("saved-reset-filters")?.addEventListener("click", () => {
+        savedViewState.search = "";
+        savedViewState.fileFormat = "";
+        savedViewState.sort = "newest";
+        if (element("saved-search")) element("saved-search").value = "";
+        if (element("saved-format-filter")) element("saved-format-filter").value = "";
+        if (element("saved-sort-filter")) element("saved-sort-filter").value = "newest";
+        applySavedFiltersAndRender();
+    });
+    element("saved-view-list-btn")?.addEventListener("click", () => {
+        savedViewState.view = "list";
+        syncToggleButtons("saved-view-list-btn", "saved-view-grid-btn", "list");
+        applySavedFiltersAndRender();
+    });
+    element("saved-view-grid-btn")?.addEventListener("click", () => {
+        savedViewState.view = "grid";
+        syncToggleButtons("saved-view-list-btn", "saved-view-grid-btn", "grid");
+        applySavedFiltersAndRender();
+    });
+
+    element("private-search")?.addEventListener("input", (e) => {
+        privateViewState.search = e.target.value || "";
+        applyPrivateFiltersAndRender();
+    });
+    element("private-filter")?.addEventListener("change", (e) => {
+        privateViewState.filter = e.target.value || "all";
+        applyPrivateFiltersAndRender();
+    });
+    element("private-sort-filter")?.addEventListener("change", (e) => {
+        privateViewState.sort = e.target.value || "newest";
+        applyPrivateFiltersAndRender();
+    });
+    element("private-reset-filters")?.addEventListener("click", () => {
+        privateViewState.search = "";
+        privateViewState.filter = "all";
+        privateViewState.sort = "newest";
+        if (element("private-search")) element("private-search").value = "";
+        if (element("private-filter")) element("private-filter").value = "all";
+        if (element("private-sort-filter")) element("private-sort-filter").value = "newest";
+        applyPrivateFiltersAndRender();
+    });
+    element("private-view-list-btn")?.addEventListener("click", () => {
+        privateViewState.view = "list";
+        syncToggleButtons("private-view-list-btn", "private-view-grid-btn", "list");
+        applyPrivateFiltersAndRender();
+    });
+    element("private-view-grid-btn")?.addEventListener("click", () => {
+        privateViewState.view = "grid";
+        syncToggleButtons("private-view-list-btn", "private-view-grid-btn", "grid");
+        applyPrivateFiltersAndRender();
+    });
+}
+
 export async function init() {
     setFormat("PDF");
     bindUploadForm();
+    bindLibraryControls();
     await loadPrivateFiles();
 }

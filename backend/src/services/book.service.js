@@ -79,6 +79,7 @@ function assertAdmin(requestingUser) {
 const BOOK_SORT_COLUMNS = [
     'created_at',
     'title',
+    'author',
     'status',
     'publication_date'
 ];
@@ -198,6 +199,23 @@ function parseSearchFilter(query) {
     return trimmed || null;
 }
 
+function parseFileFormatFilter(query) {
+    const raw = query?.fileFormat ?? query?.format;
+    if (raw === undefined || raw === null || String(raw).trim() === '') {
+        return null;
+    }
+    const normalized = String(raw).trim().toUpperCase();
+    if (normalized === 'ALL') {
+        return null;
+    }
+    if (normalized !== 'PDF' && normalized !== 'EPUB') {
+        const err = new Error('Invalid file format filter. Allowed: PDF, EPUB.');
+        err.status = 400;
+        throw err;
+    }
+    return normalized;
+}
+
 function parseAdminStatusFilter(query) {
     const raw = query?.status;
     if (raw === undefined || raw === null) {
@@ -229,11 +247,12 @@ async function getBooksFiltered(requestingUser, query = {}, { requireAdminAccess
 
     const categoryId = parseCategoryFilter(query);
     const search = parseSearchFilter(query);
+    const fileFormat = parseFileFormatFilter(query);
     const status = isAdmin(requestingUser)
         ? parseAdminStatusFilter(query)
         : PUBLIC_BOOK_STATUS;
 
-    const filterArgs = { status, categoryId, search };
+    const filterArgs = { status, categoryId, search, fileFormat };
 
     const [books, totalItems] = await Promise.all([
         bookRepository.findAllPaginated({
@@ -1155,6 +1174,120 @@ async function getBookCover(bookId, requestingUser) {
     };
 }
 
+async function deleteBookPermanently(bookId, requestingUser) {
+    assertAdmin(requestingUser);
+
+    const txResult = await bookRepository.deleteBookTransactionally(bookId);
+    if (!txResult.book) {
+        throw notFound();
+    }
+
+    if (txResult.forbiddenStatus) {
+        const err = new Error('Published books cannot be permanently deleted. Archive the book first.');
+        err.status = 409;
+        err.code = 'BOOK_DELETE_FORBIDDEN_STATUS';
+        throw err;
+    }
+
+    const { book, sharedRefs } = txResult;
+    const cleanupWarnings = [];
+
+    if (
+        book.pdf_stored_name &&
+        isManagedPublicPdfName(book.pdf_stored_name) &&
+        !sharedRefs.pdfStoredNameShared
+    ) {
+        try {
+            await deleteFileIfExists(resolvePublicPdfPath(book.pdf_stored_name));
+        } catch (err) {
+            cleanupWarnings.push(`main file (${book.pdf_stored_name})`);
+            logger.error(`Failed to delete main file for deleted book ${bookId}.`, err);
+        }
+
+        const derivedProcessed = buildPublicProcessedName(book.pdf_stored_name);
+        if (isManagedProcessedName(derivedProcessed) && !sharedRefs.processedPathShared) {
+            try {
+                await deleteFileIfExists(resolvePublicProcessedPath(derivedProcessed));
+            } catch (err) {
+                cleanupWarnings.push(`derived processed (${derivedProcessed})`);
+                logger.error(`Failed to delete derived processed file for deleted book ${bookId}.`, err);
+            }
+        }
+
+        const imagesDir = buildPublicImagesDirName(book.pdf_stored_name);
+        if (isManagedImagesDirName(imagesDir)) {
+            try {
+                await deleteDirectoryIfExists(resolvePublicImagesDir(imagesDir));
+            } catch (err) {
+                cleanupWarnings.push(`images dir (${imagesDir})`);
+                logger.error(`Failed to delete images directory for deleted book ${bookId}.`, err);
+            }
+        }
+
+        for (const ext of COVER_EXTENSIONS) {
+            const candidateCover = buildCoverFileName(book.pdf_stored_name, ext);
+            if (!MANAGED_COVER_NAME_PATTERN.test(candidateCover)) continue;
+            try {
+                const refs = await bookRepository.countCoverReferences(candidateCover, book.book_id);
+                if (refs === 0) {
+                    await deleteFileIfExists(resolvePublicCoverPath(candidateCover));
+                }
+            } catch (err) {
+                cleanupWarnings.push(`cover variant (${candidateCover})`);
+                logger.error(`Failed to delete cover variant for deleted book ${bookId}.`, err);
+            }
+        }
+    }
+
+    if (
+        book.processed_content_path &&
+        isManagedProcessedName(book.processed_content_path) &&
+        !sharedRefs.processedPathShared
+    ) {
+        try {
+            await deleteFileIfExists(resolvePublicProcessedPath(book.processed_content_path));
+        } catch (err) {
+            cleanupWarnings.push(`processed file (${book.processed_content_path})`);
+            logger.error(`Failed to delete processed content file for deleted book ${bookId}.`, err);
+        }
+    }
+
+    if (
+        book.cover_image &&
+        MANAGED_COVER_NAME_PATTERN.test(book.cover_image) &&
+        !sharedRefs.coverImageShared
+    ) {
+        try {
+            await deleteFileIfExists(resolvePublicCoverPath(book.cover_image));
+        } catch (err) {
+            cleanupWarnings.push(`cover image (${book.cover_image})`);
+            logger.error(`Failed to delete cover image for deleted book ${bookId}.`, err);
+        }
+    }
+
+    const deletedAt = new Date().toISOString();
+    const adminId = requestingUser?.user_id ?? requestingUser?.userId ?? requestingUser?.id ?? null;
+    const adminRole = requestingUser?.role ?? requestingUser?.roleName ?? 'ADMIN';
+    logger.info(
+        `[BOOK_DELETE] ${JSON.stringify({
+            adminUserId: adminId,
+            adminRole,
+            bookId: Number(book.book_id),
+            title: book.title,
+            previousStatus: book.status,
+            deletedAt,
+            cleanupWarningsCount: cleanupWarnings.length,
+        })}`
+    );
+
+    return {
+        bookId: Number(book.book_id),
+        title: book.title,
+        previousStatus: book.status,
+        deletedAt,
+    };
+}
+
 module.exports = {
     createBook,
     getAllBooks,
@@ -1164,6 +1297,7 @@ module.exports = {
     updateBook,
     publishBook,
     archiveBook,
+    deleteBookPermanently,
     importBookPdf,
     getProcessedDocument,
     getProcessedImage,

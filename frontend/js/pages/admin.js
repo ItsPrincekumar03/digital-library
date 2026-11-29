@@ -18,6 +18,7 @@ let savedBookIds = new Set();
 let bookMeta = { page: 1, limit: ADMIN_PAGE_SIZE, totalItems: 0, totalPages: 1 };
 let bookFilterState = {
     page: 1,
+    limit: ADMIN_PAGE_SIZE,
     search: "",
     category: "",
     sort: "created_at:DESC",
@@ -27,6 +28,8 @@ let booksRequestNumber = 0;
 let editingBookId = null;
 let editingAuthorId = null;
 let editingCategoryId = null;
+let authorFilterState = { status: "ACTIVE", search: "" };
+let categoryFilterState = { status: "ACTIVE", search: "" };
 
 function element(id) {
     return document.getElementById(id);
@@ -128,6 +131,17 @@ function formatDate(value) {
     return date.toLocaleDateString();
 }
 
+/**
+ * Returns a human-readable date string formatted for the admin table.
+ * Uses en-GB or similar locale for unambiguous dates.
+ */
+function formatDateFull(value) {
+    if (!value) return null;
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return null;
+    return date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+}
+
 function friendlyError(error) {
     if (!error) {
         return "The request could not be completed. Please try again.";
@@ -155,7 +169,7 @@ function friendlyError(error) {
     }
 
     if (error.status === 409) {
-        return "That item already exists.";
+        return error.message || "That item already exists.";
     }
 
     if (error.status === 429) {
@@ -168,6 +182,153 @@ function friendlyError(error) {
 
     return error.message ||
         "The request could not be completed.";
+}
+
+/* =========================================================
+   SVG ICON HELPERS
+========================================================= */
+
+const ICONS = {
+    edit: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>`,
+    manage: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>`,
+    view: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`,
+    publish: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`,
+    archive: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>`,
+    save: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>`,
+    remove: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>`,
+    warn: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`,
+    danger: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>`,
+    more: `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>`,
+};
+
+/* =========================================================
+   CUSTOM CONFIRM DIALOG
+========================================================= */
+
+/**
+ * Shows a branded confirm dialog instead of window.confirm().
+ * Returns a Promise<boolean>.
+ */
+function escapeHtml(text) {
+    return String(text ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
+function showConfirmDialog({
+    title,
+    description,
+    confirmLabel = "Confirm",
+    confirmClass = "button button-primary",
+    variant = "warn",
+    requiredText = "",
+    hideConfirm = false,
+}) {
+    return new Promise((resolve) => {
+        const dialog = element("admin-confirm-dialog");
+        if (!dialog) {
+            resolve(window.confirm(title));
+            return;
+        }
+
+        const iconEl = element("admin-confirm-icon");
+        const titleEl = element("admin-confirm-title");
+        const descEl = element("admin-confirm-desc");
+        const inputWrap = element("admin-confirm-input-wrap");
+        const inputEl = element("admin-confirm-input");
+        const cancelBtn = element("admin-confirm-cancel");
+        const okBtn = element("admin-confirm-ok");
+
+        if (iconEl) {
+            iconEl.className = `admin-confirm-icon admin-confirm-icon-${variant === "danger" ? "danger" : variant === "info" ? "info" : "warn"}`;
+            iconEl.innerHTML = ICONS[variant] || ICONS.warn;
+        }
+
+        if (titleEl) titleEl.textContent = title;
+        if (descEl) descEl.innerHTML = description;
+
+        const needsTypedConfirm = Boolean(requiredText);
+        if (inputWrap && inputEl) {
+            inputWrap.hidden = !needsTypedConfirm;
+            inputEl.value = "";
+            inputEl.placeholder = requiredText || "DELETE";
+        }
+
+        if (okBtn) {
+            okBtn.hidden = Boolean(hideConfirm);
+            okBtn.className = confirmClass;
+            okBtn.textContent = confirmLabel;
+            okBtn.disabled = needsTypedConfirm;
+        }
+        if (cancelBtn) {
+            cancelBtn.textContent = hideConfirm ? "Close" : "Cancel";
+        }
+
+        let resolved = false;
+
+        function syncConfirmButton() {
+            if (!okBtn || !needsTypedConfirm) return;
+            okBtn.disabled = (inputEl?.value.trim() || "") !== requiredText;
+        }
+
+        function cleanup() {
+            cancelBtn?.removeEventListener("click", onCancel);
+            okBtn?.removeEventListener("click", onOk);
+            inputEl?.removeEventListener("input", syncConfirmButton);
+            if (inputWrap && inputEl) {
+                inputWrap.hidden = true;
+                inputEl.value = "";
+            }
+            if (okBtn) {
+                okBtn.hidden = false;
+                okBtn.disabled = false;
+            }
+            if (cancelBtn) {
+                cancelBtn.textContent = "Cancel";
+            }
+        }
+
+        function onOk() {
+            if (resolved) return;
+            if (needsTypedConfirm && (inputEl?.value.trim() || "") !== requiredText) {
+                return;
+            }
+            resolved = true;
+            cleanup();
+            dialog.close();
+            resolve(true);
+        }
+
+        function onCancel() {
+            if (resolved) return;
+            resolved = true;
+            cleanup();
+            dialog.close();
+            resolve(false);
+        }
+
+        function onDialogCancel(e) {
+            e.preventDefault();
+            onCancel();
+        }
+
+        cancelBtn?.addEventListener("click", onCancel);
+        okBtn?.addEventListener("click", onOk);
+        if (needsTypedConfirm && inputEl) {
+            inputEl.addEventListener("input", syncConfirmButton);
+        }
+        dialog.addEventListener("cancel", onDialogCancel, { once: true });
+
+        dialog.showModal();
+        if (needsTypedConfirm && inputEl) {
+            inputEl.focus();
+        } else {
+            okBtn?.focus();
+        }
+    });
 }
 
 function showToast(message, type = "info") {
@@ -193,37 +354,158 @@ function createButton(
     label,
     className,
     handler,
-    disabled = false
+    disabled = false,
+    iconSvg = null
 ) {
-    const button =
-        document.createElement("button");
-
+    const button = document.createElement("button");
     button.type = "button";
     button.className = className;
-    button.textContent = label;
     button.disabled = disabled;
 
-    button.addEventListener(
-        "click",
-        handler
-    );
+    if (iconSvg) {
+        const iconWrap = document.createElement("span");
+        iconWrap.setAttribute("aria-hidden", "true");
+        iconWrap.innerHTML = iconSvg;
+        button.append(iconWrap);
+    }
 
+    const labelSpan = document.createElement("span");
+    labelSpan.textContent = label;
+    button.append(labelSpan);
+
+    button.addEventListener("click", handler);
     return button;
 }
 
+/* =========================================================
+   MORE (⋮) OVERFLOW MENU MANAGER
+========================================================= */
+
+let activeMoreMenuState = null;
+
+function closeAllMoreMenus({ returnFocus = false } = {}) {
+    if (!activeMoreMenuState) return;
+    const { trigger, menu } = activeMoreMenuState;
+    activeMoreMenuState = null;
+
+    if (menu) {
+        menu.hidden = true;
+    }
+    if (trigger) {
+        trigger.setAttribute("aria-expanded", "false");
+        if (returnFocus && trigger.isConnected) {
+            trigger.focus();
+        }
+    }
+}
+
+function positionMoreMenu(trigger, menu) {
+    const rect = trigger.getBoundingClientRect();
+    const menuWidth = menu.offsetWidth || 196;
+    const menuHeight = menu.offsetHeight || 160;
+    const margin = 8;
+
+    let left = rect.right - menuWidth;
+    if (left < margin) {
+        left = margin;
+    }
+    if (left + menuWidth > window.innerWidth - margin) {
+        left = Math.max(margin, window.innerWidth - menuWidth - margin);
+    }
+
+    const spaceBelow = window.innerHeight - rect.bottom;
+    let top = rect.bottom + 4;
+    if (spaceBelow < menuHeight + margin && rect.top > menuHeight + margin) {
+        top = rect.top - menuHeight - 4;
+    }
+
+    menu.style.left = `${Math.round(left)}px`;
+    menu.style.top = `${Math.round(top)}px`;
+}
+
+function bindGlobalMoreMenuListeners() {
+    if (window.__adminMoreMenuListenersBound) return;
+    window.__adminMoreMenuListenersBound = true;
+
+    document.addEventListener("click", (event) => {
+        if (!activeMoreMenuState) return;
+        const { trigger, menu } = activeMoreMenuState;
+        if (trigger.contains(event.target) || menu.contains(event.target)) {
+            return;
+        }
+        closeAllMoreMenus();
+    });
+
+    document.addEventListener("keydown", (event) => {
+        if (!activeMoreMenuState) return;
+        if (event.key === "Escape") {
+            event.preventDefault();
+            closeAllMoreMenus({ returnFocus: true });
+        }
+    });
+
+    window.addEventListener("scroll", () => closeAllMoreMenus(), { passive: true, capture: true });
+    window.addEventListener("resize", () => closeAllMoreMenus(), { passive: true });
+}
+
+function createMoreMenuItem({ label, iconSvg, className = "admin-more-item", disabled = false, title = "", onClick }) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.role = "menuitem";
+    btn.className = className;
+    btn.disabled = disabled;
+    if (title) btn.title = title;
+
+    if (iconSvg) {
+        const iconSpan = document.createElement("span");
+        iconSpan.setAttribute("aria-hidden", "true");
+        iconSpan.innerHTML = iconSvg;
+        btn.append(iconSpan);
+    }
+
+    const textSpan = document.createElement("span");
+    textSpan.textContent = label;
+    btn.append(textSpan);
+
+    btn.addEventListener("click", async (event) => {
+        event.stopPropagation();
+        closeAllMoreMenus();
+        await onClick(event, { button: btn, labelSpan: textSpan });
+    });
+
+    return { button: btn, labelSpan: textSpan };
+}
+
 function createStatusBadge(status) {
-    const badge =
-        document.createElement("span");
+    const badge = document.createElement("span");
+    const normalizedStatus = String(status || "DRAFT").toLowerCase();
+    badge.className = `admin-status admin-status-${normalizedStatus}`;
 
-    const normalizedStatus =
-        String(status || "DRAFT")
-            .toLowerCase();
+    // Dot indicator
+    const dot = document.createElement("span");
+    dot.className = "admin-status-dot";
+    dot.setAttribute("aria-hidden", "true");
 
-    badge.className =
-        `admin-status admin-status-${normalizedStatus}`;
+    // Label
+    const label = document.createElement("span");
+    label.className = "admin-status-label";
+    const rawLabel = String(status || "DRAFT");
+    label.textContent = rawLabel.charAt(0) + rawLabel.slice(1).toLowerCase();
 
-    badge.textContent =
-        String(status || "DRAFT");
+    badge.append(dot, label);
+
+    // Tooltip for screen readers / hover
+    const tooltips = {
+        DRAFT: "Draft — not visible to public readers",
+        PUBLISHED: "Published — visible in the public library",
+        ARCHIVED: "Archived — hidden from public library",
+        ACTIVE: "Active",
+    };
+    const tip = tooltips[String(status || "DRAFT").toUpperCase()];
+    if (tip) {
+        badge.setAttribute("title", tip);
+        badge.setAttribute("aria-label", tip);
+    }
 
     return badge;
 }
@@ -334,12 +616,14 @@ function countActiveBookFilters() {
 function resetAdminBookFilters() {
     bookFilterState = {
         page: 1,
+        limit: bookFilterState.limit || ADMIN_PAGE_SIZE,
         search: "",
         category: "",
         sort: "created_at:DESC",
         status: "",
     };
     syncAdminFilterControls();
+    updateSortHeaders();
     loadBooks();
 }
 
@@ -359,6 +643,10 @@ function syncAdminFilterControls() {
     const statusSelect = element("admin-status-filter");
     if (statusSelect) {
         statusSelect.value = bookFilterState.status;
+    }
+    const pageSizeSelect = element("admin-page-size");
+    if (pageSizeSelect) {
+        pageSizeSelect.value = String(bookFilterState.limit || ADMIN_PAGE_SIZE);
     }
 
     const pills = document.querySelectorAll("#admin-status-pills .admin-status-pill");
@@ -448,7 +736,7 @@ async function loadBooks() {
         const [sort, order] = bookFilterState.sort.split(":");
         const params = new URLSearchParams({
             page: String(bookFilterState.page),
-            limit: String(ADMIN_PAGE_SIZE),
+            limit: String(bookFilterState.limit || ADMIN_PAGE_SIZE),
             sort: sort || "created_at",
             order: order || "DESC",
         });
@@ -515,6 +803,7 @@ function renderBooks() {
         return;
     }
 
+    closeAllMoreMenus();
     body.replaceChildren();
 
     const tableWrap =
@@ -582,14 +871,20 @@ function renderBooks() {
         thumbImg.hidden = true;
         const thumbPlaceholder = document.createElement("span");
         thumbPlaceholder.className = "admin-book-thumb-placeholder";
-        thumbPlaceholder.textContent = "\u2014";
+        thumbPlaceholder.setAttribute("aria-hidden", "true");
+        thumbPlaceholder.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>`;
         thumbWrap.append(thumbImg, thumbPlaceholder);
 
+        const rowBookId = getBookId(book);
         const titleBody = document.createElement("div");
         titleBody.className = "admin-book-title-body";
-        const titleTextSpan = document.createElement("span");
-        titleTextSpan.textContent = getBookTitle(book);
-        titleBody.append(titleTextSpan);
+        const titleBtn = document.createElement("button");
+        titleBtn.type = "button";
+        titleBtn.className = "admin-book-title-link";
+        titleBtn.textContent = getBookTitle(book);
+        titleBtn.title = `Manage "${getBookTitle(book)}"`;
+        titleBtn.addEventListener("click", () => openManageBook(rowBookId));
+        titleBody.append(titleBtn);
 
         const bookAuthors = Array.isArray(book.authors) ? book.authors : [];
         const bookCategories = Array.isArray(book.categories) ? book.categories : [];
@@ -631,7 +926,6 @@ function renderBooks() {
 
         titleRow.append(thumbWrap, titleBody);
         titleCell.append(titleRow);
-        const rowBookId = getBookId(book);
         loadCoverIntoElements(thumbImg, thumbPlaceholder, {
             coverPath: getBookCoverPath(book),
             fallbackApiPath: rowBookId ? `/books/${encodeURIComponent(String(rowBookId))}/cover` : "",
@@ -655,11 +949,35 @@ function renderBooks() {
         const dateCell =
             document.createElement("td");
         dateCell.dataset.label = "Published";
+        dateCell.className = "admin-date-cell";
 
-        dateCell.textContent =
-            formatDate(
-                getBookPublicationDate(book)
-            );
+        const pubDate = getBookPublicationDate(book);
+        const formattedPubDate = formatDateFull(pubDate);
+        const createdAt = book?.created_at ?? book?.createdAt ?? null;
+        const formattedCreatedDate = formatDateFull(createdAt);
+
+        if (formattedPubDate) {
+            const dateLabel = document.createElement("span");
+            dateLabel.className = "admin-date-label";
+            dateLabel.textContent = status === "DRAFT" ? "Target date" : "Published";
+            const dateValue = document.createElement("span");
+            dateValue.className = "admin-date-value";
+            dateValue.textContent = formattedPubDate;
+            dateCell.append(dateLabel, dateValue);
+        } else if (formattedCreatedDate) {
+            const dateLabel = document.createElement("span");
+            dateLabel.className = "admin-date-label";
+            dateLabel.textContent = status === "DRAFT" ? "Draft created" : "Created";
+            const dateValue = document.createElement("span");
+            dateValue.className = "admin-date-value";
+            dateValue.textContent = formattedCreatedDate;
+            dateCell.append(dateLabel, dateValue);
+        } else {
+            const dateNone = document.createElement("span");
+            dateNone.className = "admin-date-none";
+            dateNone.textContent = "\u2014";
+            dateCell.append(dateNone);
+        }
 
         const actionsCell =
             document.createElement("td");
@@ -679,104 +997,262 @@ function renderBooks() {
         actionGroup.append(
             createButton(
                 "Edit",
-                "button button-secondary button-small",
-                () => openEditBookModal(book)
+                "button button-secondary button-small admin-action-btn",
+                () => openEditBookModal(book),
+                false,
+                ICONS.edit
             ),
             createButton(
                 "Manage content",
-                "button button-primary button-small",
-                () => openManageBook(bookId)
+                "button button-primary button-small admin-action-btn",
+                () => openManageBook(bookId),
+                false,
+                ICONS.manage
             )
         );
-
-        if (status === "PUBLISHED") {
-            actionGroup.append(
-                createButton(
-                    "View book",
-                    "button button-secondary button-small",
-                    () => window.location.assign(`book.html?id=${encodeURIComponent(String(bookId))}`)
-                )
-            );
-        }
 
         if (
             status === "DRAFT" ||
             status === "ARCHIVED"
         ) {
+            bindGlobalMoreMenuListeners();
+
             actionGroup.append(
                 createButton(
                     "Publish",
-                    "button button-success button-small",
-                    () => publishBook(bookId)
+                    "button button-success button-small admin-action-btn",
+                    (event) => publishBook(bookId, getBookTitle(book), event.currentTarget),
+                    false,
+                    ICONS.publish
                 )
             );
+
+            const moreWrap = document.createElement("div");
+            moreWrap.className = "admin-more-wrap";
+
+            const moreTrigger = document.createElement("button");
+            moreTrigger.type = "button";
+            moreTrigger.className = "admin-more-trigger";
+            moreTrigger.setAttribute("aria-haspopup", "menu");
+            moreTrigger.setAttribute("aria-expanded", "false");
+            moreTrigger.setAttribute("aria-label", `More actions for ${getBookTitle(book)}`);
+            moreTrigger.title = "More actions";
+            moreTrigger.innerHTML = ICONS.more;
+
+            const moreMenu = document.createElement("div");
+            moreMenu.className = "admin-more-menu";
+            moreMenu.setAttribute("role", "menu");
+            moreMenu.setAttribute("aria-label", `Actions for ${getBookTitle(book)}`);
+            moreMenu.hidden = true;
+
+            const deleteItem = createMoreMenuItem({
+                label: "Delete Permanently",
+                iconSvg: ICONS.remove,
+                className: "admin-more-item admin-more-item-danger",
+                title: "Permanently delete this book and its files",
+                onClick: () => deleteBookPermanently(book, moreTrigger),
+            });
+
+            moreMenu.append(deleteItem.button);
+
+            moreTrigger.addEventListener("click", (event) => {
+                event.stopPropagation();
+                const isOpen = activeMoreMenuState?.trigger === moreTrigger;
+                closeAllMoreMenus();
+                if (isOpen) return;
+
+                moreMenu.hidden = false;
+                moreTrigger.setAttribute("aria-expanded", "true");
+                activeMoreMenuState = { trigger: moreTrigger, menu: moreMenu };
+                positionMoreMenu(moreTrigger, moreMenu);
+
+                const firstEnabled = moreMenu.querySelector('[role="menuitem"]:not([hidden]):not(:disabled)');
+                firstEnabled?.focus();
+            });
+
+            moreMenu.addEventListener("keydown", (event) => {
+                const items = Array.from(
+                    moreMenu.querySelectorAll('[role="menuitem"]:not([hidden]):not(:disabled)')
+                );
+                if (!items.length) return;
+                const currentIdx = items.indexOf(document.activeElement);
+
+                if (event.key === "ArrowDown") {
+                    event.preventDefault();
+                    items[(currentIdx + 1) % items.length].focus();
+                } else if (event.key === "ArrowUp") {
+                    event.preventDefault();
+                    items[(currentIdx - 1 + items.length) % items.length].focus();
+                } else if (event.key === "Home") {
+                    event.preventDefault();
+                    items[0].focus();
+                } else if (event.key === "End") {
+                    event.preventDefault();
+                    items[items.length - 1].focus();
+                } else if (event.key === "Tab") {
+                    closeAllMoreMenus();
+                }
+            });
+
+            moreWrap.append(moreTrigger, moreMenu);
+            actionGroup.append(moreWrap);
         }
 
         if (status === "PUBLISHED") {
-            actionGroup.append(
-                createButton(
-                    "Archive",
-                    "button button-warning button-small",
-                    () => archiveBook(bookId)
-                )
-            );
+            bindGlobalMoreMenuListeners();
+
+            const moreWrap = document.createElement("div");
+            moreWrap.className = "admin-more-wrap";
+
+            const moreTrigger = document.createElement("button");
+            moreTrigger.type = "button";
+            moreTrigger.className = "admin-more-trigger";
+            moreTrigger.setAttribute("aria-haspopup", "menu");
+            moreTrigger.setAttribute("aria-expanded", "false");
+            moreTrigger.setAttribute("aria-label", `More actions for ${getBookTitle(book)}`);
+            moreTrigger.title = "More actions";
+            moreTrigger.innerHTML = ICONS.more;
+
+            const moreMenu = document.createElement("div");
+            moreMenu.className = "admin-more-menu";
+            moreMenu.setAttribute("role", "menu");
+            moreMenu.setAttribute("aria-label", `Actions for ${getBookTitle(book)}`);
+            moreMenu.hidden = true;
+
+            const viewItem = createMoreMenuItem({
+                label: "View book",
+                iconSvg: ICONS.view,
+                onClick: () => {
+                    window.location.assign(`book.html?id=${encodeURIComponent(String(bookId))}`);
+                },
+            });
 
             const idNum = Number(bookId);
             const isSaved = savedBookIds.has(idNum);
-            const savePersonalBtn = document.createElement("button");
-            savePersonalBtn.type = "button";
-            savePersonalBtn.className = isSaved ? "button button-saved button-small" : "button button-secondary button-small";
-            savePersonalBtn.textContent = isSaved ? "Saved to My Library" : "Save to My Library";
-            savePersonalBtn.disabled = isSaved;
 
-            const removePersonalBtn = document.createElement("button");
-            removePersonalBtn.type = "button";
-            removePersonalBtn.className = "button button-danger button-small";
-            removePersonalBtn.textContent = "Remove from My Library";
-            removePersonalBtn.hidden = !isSaved;
+            const saveItem = createMoreMenuItem({
+                label: isSaved ? "Saved to My Library" : "Save to My Library",
+                iconSvg: ICONS.save,
+                className: isSaved ? "admin-more-item admin-more-item-saved" : "admin-more-item",
+                disabled: isSaved,
+                title: isSaved ? "Already in your personal library" : "Save this book to your personal library",
+                onClick: async () => {
+                    if (savedBookIds.has(idNum) || saveItem.button.disabled) return;
+                    saveItem.button.disabled = true;
+                    saveItem.labelSpan.textContent = "Saving…";
+                    try {
+                        await api.post(`/private-library/saved/${encodeURIComponent(String(idNum))}`, {});
+                        savedBookIds.add(idNum);
+                        saveItem.labelSpan.textContent = "Saved to My Library";
+                        saveItem.button.className = "admin-more-item admin-more-item-saved";
+                        saveItem.button.disabled = true;
+                        saveItem.button.title = "Already in your personal library";
+                        removeItem.button.hidden = false;
+                        showToast(`Saved “${getBookTitle(book)}” to your personal library.`, "success");
+                    } catch (err) {
+                        saveItem.labelSpan.textContent = "Save to My Library";
+                        saveItem.button.disabled = false;
+                        showToast(friendlyError(err), "error");
+                    }
+                },
+            });
 
-            savePersonalBtn.addEventListener("click", async () => {
-                if (savedBookIds.has(idNum) || savePersonalBtn.disabled) return;
-                savePersonalBtn.disabled = true;
-                savePersonalBtn.textContent = "Saving?";
-                try {
-                    await api.post(`/private-library/saved/${encodeURIComponent(String(idNum))}`, {});
-                    savedBookIds.add(idNum);
-                    savePersonalBtn.textContent = "Saved to My Library";
-                    savePersonalBtn.className = "button button-saved button-small";
-                    savePersonalBtn.disabled = true;
-                    removePersonalBtn.hidden = false;
-                    showToast(`Saved "${getBookTitle(book)}" to your personal library.`, "success");
-                } catch (err) {
-                    savePersonalBtn.textContent = "Save to My Library";
-                    savePersonalBtn.disabled = false;
-                    showToast(friendlyError(err), "error");
+            const removeItem = createMoreMenuItem({
+                label: "Remove from My Library",
+                iconSvg: ICONS.remove,
+                className: "admin-more-item admin-more-item-danger",
+                title: "Remove from your personal library",
+                onClick: async () => {
+                    if (!savedBookIds.has(idNum) || removeItem.button.disabled) return;
+                    const ok = await showConfirmDialog({
+                        title: "Remove from My Library",
+                        description: `Remove <strong>“${escapeHtml(getBookTitle(book))}”</strong> from your personal library?<br>The book remains published in the public catalog.`,
+                        confirmLabel: "Remove",
+                        confirmClass: "button button-danger",
+                        variant: "warn",
+                    });
+                    if (!ok) return;
+                    removeItem.button.disabled = true;
+                    removeItem.labelSpan.textContent = "Removing…";
+                    try {
+                        await api.delete(`/private-library/saved/${encodeURIComponent(String(idNum))}`);
+                        savedBookIds.delete(idNum);
+                        saveItem.labelSpan.textContent = "Save to My Library";
+                        saveItem.button.className = "admin-more-item";
+                        saveItem.button.disabled = false;
+                        saveItem.button.title = "Save this book to your personal library";
+                        removeItem.button.hidden = true;
+                        showToast(`Removed “${getBookTitle(book)}” from your personal library.`, "info");
+                    } catch (err) {
+                        showToast(friendlyError(err), "error");
+                    } finally {
+                        removeItem.labelSpan.textContent = "Remove from My Library";
+                        removeItem.button.disabled = false;
+                    }
+                },
+            });
+            removeItem.button.hidden = !isSaved;
+
+            const divider = document.createElement("div");
+            divider.className = "admin-more-divider";
+            divider.setAttribute("role", "separator");
+
+            const archiveItem = createMoreMenuItem({
+                label: "Archive",
+                iconSvg: ICONS.archive,
+                className: "admin-more-item admin-more-item-warning",
+                onClick: () => archiveBook(bookId, getBookTitle(book), moreTrigger),
+            });
+
+            moreMenu.append(
+                viewItem.button,
+                saveItem.button,
+                removeItem.button,
+                divider,
+                archiveItem.button
+            );
+
+            moreTrigger.addEventListener("click", (event) => {
+                event.stopPropagation();
+                const isOpen = activeMoreMenuState?.trigger === moreTrigger;
+                closeAllMoreMenus();
+                if (isOpen) return;
+
+                moreMenu.hidden = false;
+                moreTrigger.setAttribute("aria-expanded", "true");
+                activeMoreMenuState = { trigger: moreTrigger, menu: moreMenu };
+                positionMoreMenu(moreTrigger, moreMenu);
+
+                const firstEnabled = moreMenu.querySelector('[role="menuitem"]:not([hidden]):not(:disabled)');
+                firstEnabled?.focus();
+            });
+
+            moreMenu.addEventListener("keydown", (event) => {
+                const items = Array.from(
+                    moreMenu.querySelectorAll('[role="menuitem"]:not([hidden]):not(:disabled)')
+                );
+                if (!items.length) return;
+                const currentIdx = items.indexOf(document.activeElement);
+
+                if (event.key === "ArrowDown") {
+                    event.preventDefault();
+                    items[(currentIdx + 1) % items.length].focus();
+                } else if (event.key === "ArrowUp") {
+                    event.preventDefault();
+                    items[(currentIdx - 1 + items.length) % items.length].focus();
+                } else if (event.key === "Home") {
+                    event.preventDefault();
+                    items[0].focus();
+                } else if (event.key === "End") {
+                    event.preventDefault();
+                    items[items.length - 1].focus();
+                } else if (event.key === "Tab") {
+                    closeAllMoreMenus();
                 }
             });
 
-            removePersonalBtn.addEventListener("click", async () => {
-                if (!savedBookIds.has(idNum) || removePersonalBtn.disabled) return;
-                const ok = window.confirm(`Remove "${getBookTitle(book)}" from your personal library? The book remains published in the public catalog.`);
-                if (!ok) return;
-                removePersonalBtn.disabled = true;
-                removePersonalBtn.textContent = "Removing?";
-                try {
-                    await api.delete(`/private-library/saved/${encodeURIComponent(String(idNum))}`);
-                    savedBookIds.delete(idNum);
-                    savePersonalBtn.textContent = "Save to My Library";
-                    savePersonalBtn.className = "button button-secondary button-small";
-                    savePersonalBtn.disabled = false;
-                    removePersonalBtn.hidden = true;
-                    showToast(`Removed "${getBookTitle(book)}" from your personal library.`, "info");
-                } catch (err) {
-                    showToast(friendlyError(err), "error");
-                } finally {
-                    removePersonalBtn.textContent = "Remove from My Library";
-                    removePersonalBtn.disabled = false;
-                }
-            });
-
-            actionGroup.append(savePersonalBtn, removePersonalBtn);
+            moreWrap.append(moreTrigger, moreMenu);
+            actionGroup.append(moreWrap);
         }
 
         actionsCell.append(
@@ -936,83 +1412,146 @@ async function saveBook(event) {
 
         await loadBooks();
     } catch (error) {
-        showToast(
-            friendlyError(error),
-            "error"
-        );
+        const archivedCat = error?.payload?.data?.archivedCategory;
+        if (error?.status === 409 && error?.payload?.code === "CATEGORY_ARCHIVED_EXISTS" && archivedCat) {
+            const shouldRestore = await showConfirmDialog({
+                title: "Archived category exists",
+                description: `An archived category named <strong>“${escapeHtml(archivedCat.name)}”</strong> already exists. Would you like to restore it to Active categories instead?`,
+                confirmLabel: "Restore Category",
+                confirmClass: "button button-success",
+                variant: "info",
+            });
+            if (shouldRestore) {
+                try {
+                    await api.patch(`/categories/${encodeURIComponent(String(getCategoryId(archivedCat)))}/restore`);
+                    closeCategoryModal();
+                    showToast(`Category "${archivedCat.name}" restored.`, "success");
+                    await loadCategories();
+                } catch (restoreErr) {
+                    showToast(friendlyError(restoreErr), "error");
+                }
+            }
+        } else {
+            showToast(
+                friendlyError(error),
+                "error"
+            );
+        }
     } finally {
         submitButton.disabled = false;
     }
 }
 
-async function publishBook(bookId) {
+async function publishBook(bookId, bookTitle, triggerButton = null) {
     if (!bookId) {
-        showToast(
-            "Invalid book ID.",
-            "error"
-        );
-
+        showToast("Invalid book ID.", "error");
         return;
     }
+    if (triggerButton?.disabled) return;
 
+    const displayTitle = bookTitle || "this book";
+    const confirmed = await showConfirmDialog({
+        title: "Publish book",
+        description: `Publish <strong>\u201c${escapeHtml(displayTitle)}\u201d</strong>? It will become visible to all readers in the public library.`,
+        confirmLabel: "Publish",
+        confirmClass: "button button-success",
+        variant: "info",
+    });
+
+    if (!confirmed) return;
+
+    if (triggerButton) triggerButton.disabled = true;
     try {
         await api.patch(
-            `/books/${encodeURIComponent(
-                String(bookId)
-            )}/publish`
+            `/books/${encodeURIComponent(String(bookId))}/publish`
         );
 
-        showToast(
-            "Book published successfully.",
-            "success"
-        );
-
+        showToast("Book published successfully.", "success");
         await loadBooks();
     } catch (error) {
-        showToast(
-            friendlyError(error),
-            "error"
-        );
+        showToast(friendlyError(error), "error");
+    } finally {
+        if (triggerButton?.isConnected) triggerButton.disabled = false;
     }
 }
 
-async function archiveBook(bookId) {
+async function archiveBook(bookId, bookTitle, triggerButton = null) {
     if (!bookId) {
-        showToast(
-            "Invalid book ID.",
-            "error"
-        );
-
+        showToast("Invalid book ID.", "error");
         return;
     }
+    if (triggerButton?.disabled) return;
 
-    const confirmed =
-        window.confirm(
-            "Archive this book?"
-        );
+    const displayTitle = bookTitle || "this book";
+    const confirmed = await showConfirmDialog({
+        title: "Archive book",
+        description: `Archive <strong>\u201c${escapeHtml(displayTitle)}\u201d</strong>? It will be hidden from the public library. You can re-publish it at any time.`,
+        confirmLabel: "Archive",
+        confirmClass: "button button-warning",
+        variant: "warn",
+    });
 
-    if (!confirmed) {
-        return;
-    }
+    if (!confirmed) return;
 
+    if (triggerButton) triggerButton.disabled = true;
     try {
         await api.patch(
-            `/books/${encodeURIComponent(
-                String(bookId)
-            )}/archive`
+            `/books/${encodeURIComponent(String(bookId))}/archive`
         );
 
-        showToast(
-            "Book archived successfully.",
-            "success"
-        );
-
+        showToast("Book archived successfully.", "success");
         await loadBooks();
     } catch (error) {
-        showToast(
-            friendlyError(error),
-            "error"
+        showToast(friendlyError(error), "error");
+    } finally {
+        if (triggerButton?.isConnected) triggerButton.disabled = false;
+    }
+}
+
+async function deleteBookPermanently(book, triggerButton = null) {
+    const bookId = getBookId(book);
+    if (!bookId) {
+        showToast("Invalid book ID.", "error");
+        return;
+    }
+    if (triggerButton?.disabled) return;
+
+    const status = getStatus(book?.status, "DRAFT");
+    if (status !== "DRAFT" && status !== "ARCHIVED") {
+        showToast("Published books must be archived before permanent deletion.", "error");
+        return;
+    }
+
+    const displayTitle = getBookTitle(book);
+    const statusLabel = status.charAt(0) + status.slice(1).toLowerCase();
+
+    const confirmed = await showConfirmDialog({
+        title: "Delete book permanently",
+        description: `This action <strong>cannot be undone</strong>. It will permanently delete the book record, chapters, metadata, and associated files.<span class="admin-confirm-meta"><strong>Book:</strong> ${escapeHtml(displayTitle)}<br><strong>Current status:</strong> ${escapeHtml(statusLabel)}</span>`,
+        confirmLabel: "Delete Permanently",
+        confirmClass: "button button-danger",
+        variant: "danger",
+        requiredText: "DELETE",
+    });
+
+    if (!confirmed) return;
+
+    if (triggerButton) triggerButton.disabled = true;
+    try {
+        await api.delete(
+            `/books/${encodeURIComponent(String(bookId))}`
         );
+
+        if (books.length <= 1 && bookFilterState.page > 1) {
+            bookFilterState.page -= 1;
+        }
+
+        showToast(`“${displayTitle}” was permanently deleted.`, "success");
+        await loadBooks();
+    } catch (error) {
+        showToast(friendlyError(error), "error");
+    } finally {
+        if (triggerButton?.isConnected) triggerButton.disabled = false;
     }
 }
 
@@ -1059,7 +1598,7 @@ async function loadAuthors() {
 
     try {
         const response =
-            await api.get("/authors");
+            await api.get("/authors?includeArchived=true");
 
         authors =
             normalizeArray(
@@ -1080,26 +1619,126 @@ async function loadAuthors() {
     }
 }
 
+function createEntityMoreMenu(entityLabel, onDelete) {
+    bindGlobalMoreMenuListeners();
+
+    const moreWrap = document.createElement("div");
+    moreWrap.className = "admin-more-wrap";
+
+    const moreTrigger = document.createElement("button");
+    moreTrigger.type = "button";
+    moreTrigger.className = "admin-more-trigger";
+    moreTrigger.setAttribute("aria-haspopup", "menu");
+    moreTrigger.setAttribute("aria-expanded", "false");
+    moreTrigger.setAttribute("aria-label", `More actions for ${entityLabel}`);
+    moreTrigger.title = "More actions";
+    moreTrigger.innerHTML = ICONS.more;
+
+    const moreMenu = document.createElement("div");
+    moreMenu.className = "admin-more-menu";
+    moreMenu.setAttribute("role", "menu");
+    moreMenu.setAttribute("aria-label", `Actions for ${entityLabel}`);
+    moreMenu.hidden = true;
+
+    const deleteItem = createMoreMenuItem({
+        label: "Delete Permanently",
+        iconSvg: ICONS.remove,
+        className: "admin-more-item admin-more-item-danger",
+        title: `Permanently delete ${entityLabel}`,
+        onClick: () => onDelete(moreTrigger),
+    });
+
+    moreMenu.append(deleteItem.button);
+
+    moreTrigger.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const isOpen = activeMoreMenuState?.trigger === moreTrigger;
+        closeAllMoreMenus();
+        if (isOpen) return;
+
+        moreMenu.hidden = false;
+        moreTrigger.setAttribute("aria-expanded", "true");
+        activeMoreMenuState = { trigger: moreTrigger, menu: moreMenu };
+        positionMoreMenu(moreTrigger, moreMenu);
+
+        const firstEnabled = moreMenu.querySelector('[role="menuitem"]:not([hidden]):not(:disabled)');
+        firstEnabled?.focus();
+    });
+
+    moreMenu.addEventListener("keydown", (event) => {
+        const items = Array.from(
+            moreMenu.querySelectorAll('[role="menuitem"]:not([hidden]):not(:disabled)')
+        );
+        if (!items.length) return;
+        const currentIdx = items.indexOf(document.activeElement);
+
+        if (event.key === "ArrowDown") {
+            event.preventDefault();
+            items[(currentIdx + 1) % items.length].focus();
+        } else if (event.key === "ArrowUp") {
+            event.preventDefault();
+            items[(currentIdx - 1 + items.length) % items.length].focus();
+        } else if (event.key === "Home") {
+            event.preventDefault();
+            items[0].focus();
+        } else if (event.key === "End") {
+            event.preventDefault();
+            items[items.length - 1].focus();
+        } else if (event.key === "Tab") {
+            closeAllMoreMenus();
+        }
+    });
+
+    moreWrap.append(moreTrigger, moreMenu);
+    return moreWrap;
+}
+
+function updateMetaStatusPills(containerId, items, activeStatus) {
+    const activeCount = items.filter((item) => getMetadataStatus(item) === "ACTIVE").length;
+    const archivedCount = items.filter((item) => getMetadataStatus(item) === "ARCHIVED").length;
+    const totalCount = items.length;
+
+    document.querySelectorAll(`#${containerId} .admin-status-pill`).forEach((pill) => {
+        const st = pill.dataset.status || "";
+        const isActive = st === activeStatus;
+        pill.classList.toggle("is-active", isActive);
+        pill.setAttribute("aria-pressed", isActive ? "true" : "false");
+        if (st === "ACTIVE") pill.textContent = `Active (${activeCount})`;
+        else if (st === "ARCHIVED") pill.textContent = `Archived (${archivedCount})`;
+        else if (st === "ALL") pill.textContent = `All (${totalCount})`;
+    });
+}
+
 function renderAuthors() {
-    const body =
-        element("authors-table-body");
+    const body = element("authors-table-body");
+    const empty = element("authors-empty");
+    const table = body?.closest("table");
+    if (!body || !empty || !table) return;
 
-    const empty =
-        element("authors-empty");
+    closeAllMoreMenus();
+    body.replaceChildren();
+    const tableWrap = table.parentElement;
 
-    const table =
-        body?.closest("table");
+    updateMetaStatusPills("authors-status-pills", authors, authorFilterState.status);
 
-    if (!body || !empty || !table) {
-        return;
+    const searchQ = authorFilterState.search.trim().toLowerCase();
+    const filteredAuthors = authors.filter((author) => {
+        const st = getMetadataStatus(author);
+        if (authorFilterState.status !== "ALL" && st !== authorFilterState.status) {
+            return false;
+        }
+        if (searchQ && !String(author?.name || "").toLowerCase().includes(searchQ)) {
+            return false;
+        }
+        return true;
+    });
+
+    const authorsSummary = element("authors-summary");
+    if (authorsSummary) {
+        authorsSummary.textContent = `${filteredAuthors.length} author${filteredAuthors.length === 1 ? "" : "s"} shown`;
     }
 
-    body.replaceChildren();
-
-    const tableWrap =
-        table.parentElement;
-
-    if (!authors.length) {
+    if (!filteredAuthors.length) {
         tableWrap.hidden = true;
         empty.hidden = false;
         return;
@@ -1108,70 +1747,58 @@ function renderAuthors() {
     tableWrap.hidden = false;
     empty.hidden = true;
 
-    authors.forEach((author) => {
-        const row =
-            document.createElement("tr");
+    filteredAuthors.forEach((author) => {
+        const row = document.createElement("tr");
+        const authorName = typeof author?.name === "string" ? author.name : "Unnamed author";
 
-        const nameCell =
-            document.createElement("td");
+        const nameCell = document.createElement("td");
+        nameCell.textContent = authorName;
 
-        nameCell.textContent =
-            typeof author?.name === "string"
-                ? author.name
-                : "Unnamed author";
+        const status = getMetadataStatus(author);
+        const statusCell = document.createElement("td");
+        statusCell.append(createStatusBadge(status));
 
-        const status =
-            getMetadataStatus(author);
+        const actionsCell = document.createElement("td");
+        actionsCell.className = "admin-actions-cell";
 
-        const statusCell =
-            document.createElement("td");
-
-        statusCell.append(
-            createStatusBadge(status)
-        );
-
-        const actionsCell =
-            document.createElement("td");
-
-        actionsCell.className =
-            "admin-actions-cell";
-
-        const actionGroup =
-            document.createElement("div");
-
-        actionGroup.className =
-            "admin-action-group";
-
-        actionGroup.append(
-            createButton(
-                "Edit",
-                "button button-secondary button-small",
-                () => openEditAuthorModal(author)
-            )
-        );
+        const actionGroup = document.createElement("div");
+        actionGroup.className = "admin-action-group";
 
         if (status === "ACTIVE") {
             actionGroup.append(
                 createButton(
+                    "Edit",
+                    "button button-secondary button-small admin-action-btn",
+                    () => openEditAuthorModal(author),
+                    false,
+                    ICONS.edit
+                ),
+                createButton(
                     "Archive",
-                    "button button-warning button-small",
-                    () => archiveAuthor(
-                        getAuthorId(author)
-                    )
+                    "button button-warning button-small admin-action-btn",
+                    (event) => archiveAuthor(author, event.currentTarget),
+                    false,
+                    ICONS.archive
+                )
+            );
+        } else {
+            actionGroup.append(
+                createButton(
+                    "Restore",
+                    "button button-success button-small admin-action-btn",
+                    (event) => restoreAuthor(author, event.currentTarget),
+                    false,
+                    ICONS.publish
                 )
             );
         }
 
-        actionsCell.append(
-            actionGroup
+        actionGroup.append(
+            createEntityMoreMenu(authorName, (triggerBtn) => deleteAuthor(author, triggerBtn))
         );
 
-        row.append(
-            nameCell,
-            statusCell,
-            actionsCell
-        );
-
+        actionsCell.append(actionGroup);
+        row.append(nameCell, statusCell, actionsCell);
         body.append(row);
     });
 }
@@ -1304,40 +1931,134 @@ async function saveAuthor(event) {
     }
 }
 
-async function archiveAuthor(authorId) {
+async function archiveAuthor(author, triggerButton = null) {
+    const authorId = typeof author === "object" ? getAuthorId(author) : author;
+    const authorName = typeof author === "object" && author?.name ? author.name : "this author";
     if (!authorId) {
-        showToast(
-            "Invalid author ID.",
-            "error"
-        );
-
+        showToast("Invalid author ID.", "error");
         return;
     }
+    if (triggerButton?.disabled) return;
 
-    if (!window.confirm(
-        "Archive this author?"
-    )) {
-        return;
-    }
+    const confirmedAuthor = await showConfirmDialog({
+        title: "Archive author",
+        description: `Archive <strong>“${escapeHtml(authorName)}”</strong>? They will be hidden from new book selections until restored.`,
+        confirmLabel: "Archive",
+        confirmClass: "button button-warning",
+        variant: "warn",
+    });
+    if (!confirmedAuthor) return;
 
+    if (triggerButton) triggerButton.disabled = true;
     try {
-        await api.patch(
-            `/authors/${encodeURIComponent(
-                String(authorId)
-            )}/archive`
-        );
-
-        showToast(
-            "Author archived successfully.",
-            "success"
-        );
-
+        await api.patch(`/authors/${encodeURIComponent(String(authorId))}/archive`);
+        showToast(`Author "${authorName}" archived.`, "success");
         await loadAuthors();
     } catch (error) {
-        showToast(
-            friendlyError(error),
-            "error"
-        );
+        showToast(friendlyError(error), "error");
+    } finally {
+        if (triggerButton?.isConnected) triggerButton.disabled = false;
+    }
+}
+
+async function restoreAuthor(author, triggerButton = null) {
+    const authorId = getAuthorId(author);
+    const authorName = author?.name || "this author";
+    if (!authorId) {
+        showToast("Invalid author ID.", "error");
+        return;
+    }
+    if (triggerButton?.disabled) return;
+
+    const confirmed = await showConfirmDialog({
+        title: "Restore author",
+        description: `Restore <strong>“${escapeHtml(authorName)}”</strong> back to Active authors?`,
+        confirmLabel: "Restore",
+        confirmClass: "button button-success",
+        variant: "info",
+    });
+    if (!confirmed) return;
+
+    if (triggerButton) triggerButton.disabled = true;
+    try {
+        await api.patch(`/authors/${encodeURIComponent(String(authorId))}/restore`);
+        showToast(`Author "${authorName}" restored.`, "success");
+        await loadAuthors();
+    } catch (error) {
+        showToast(friendlyError(error), "error");
+    } finally {
+        if (triggerButton?.isConnected) triggerButton.disabled = false;
+    }
+}
+
+function formatAssociatedBooksHtml(associatedBooks) {
+    const items = associatedBooks.slice(0, 5).map(
+        (b) => `<li>${escapeHtml(b?.title || "Untitled book")}</li>`
+    ).join("");
+    const extra = associatedBooks.length > 5
+        ? `<li>…and ${associatedBooks.length - 5} more book(s)</li>`
+        : "";
+    return `<ul style="margin:0.45rem 0 0;padding-left:1.25rem;">${items}${extra}</ul>`;
+}
+
+async function deleteAuthor(author, triggerButton = null) {
+    const authorId = getAuthorId(author);
+    if (!authorId) {
+        showToast("Invalid author ID.", "error");
+        return;
+    }
+    if (triggerButton?.disabled) return;
+
+    const authorName = typeof author?.name === "string" && author.name.trim()
+        ? author.name.trim()
+        : "Unnamed author";
+
+    let associatedBooks = [];
+    if (triggerButton) triggerButton.disabled = true;
+    try {
+        const res = await api.get(`/authors/${encodeURIComponent(String(authorId))}`);
+        const fetched = res?.data?.author;
+        if (Array.isArray(fetched?.associated_books)) {
+            associatedBooks = fetched.associated_books;
+        }
+    } catch (error) {
+        if (triggerButton?.isConnected) triggerButton.disabled = false;
+        showToast(friendlyError(error), "error");
+        return;
+    } finally {
+        if (triggerButton?.isConnected) triggerButton.disabled = false;
+    }
+
+    if (associatedBooks.length > 0) {
+        await showConfirmDialog({
+            title: "Cannot delete author",
+            description: `<strong>Author:</strong> ${escapeHtml(authorName)}<br><strong>Associated books:</strong> ${associatedBooks.length}<span class="admin-confirm-meta">This author cannot be deleted because they are associated with the following book(s):${formatAssociatedBooksHtml(associatedBooks)}</span>Reassign or remove this author from those books first before deleting.`,
+            variant: "warn",
+            hideConfirm: true,
+        });
+        return;
+    }
+
+    const confirmed = await showConfirmDialog({
+        title: "Delete author permanently",
+        description: `This action <strong>cannot be undone</strong>. Deletion is restricted if an author is associated with existing books.<span class="admin-confirm-meta"><strong>Entity:</strong> Author<br><strong>Name:</strong> ${escapeHtml(authorName)}<br><strong>Associated books:</strong> 0</span>`,
+        confirmLabel: "Delete Permanently",
+        confirmClass: "button button-danger",
+        variant: "danger",
+        requiredText: "DELETE",
+    });
+
+    if (!confirmed) return;
+
+    if (triggerButton) triggerButton.disabled = true;
+    try {
+        await api.delete(`/authors/${encodeURIComponent(String(authorId))}`);
+        showToast(`Author "${authorName}" permanently deleted.`, "success");
+        await loadAuthors();
+    } catch (error) {
+        showToast(friendlyError(error), "error");
+    } finally {
+        if (triggerButton?.isConnected) triggerButton.disabled = false;
     }
 }
 
@@ -1352,7 +2073,7 @@ async function loadCategories() {
 
     try {
         const response =
-            await api.get("/categories");
+            await api.get("/categories?includeArchived=true");
 
         categories =
             normalizeArray(
@@ -1360,9 +2081,12 @@ async function loadCategories() {
                 "categories"
             );
 
+        const activeCategories = categories.filter(
+            (cat) => getMetadataStatus(cat) === "ACTIVE"
+        );
         bookFilterState.category = populateCategoryOptions(
             element("admin-category-filter"),
-            categories,
+            activeCategories,
             bookFilterState.category
         );
 
@@ -1380,25 +2104,35 @@ async function loadCategories() {
 }
 
 function renderCategories() {
-    const body =
-        element("categories-table-body");
+    const body = element("categories-table-body");
+    const empty = element("categories-empty");
+    const table = body?.closest("table");
+    if (!body || !empty || !table) return;
 
-    const empty =
-        element("categories-empty");
+    closeAllMoreMenus();
+    body.replaceChildren();
+    const tableWrap = table.parentElement;
 
-    const table =
-        body?.closest("table");
+    updateMetaStatusPills("categories-status-pills", categories, categoryFilterState.status);
 
-    if (!body || !empty || !table) {
-        return;
+    const searchQ = categoryFilterState.search.trim().toLowerCase();
+    const filteredCategories = categories.filter((category) => {
+        const st = getMetadataStatus(category);
+        if (categoryFilterState.status !== "ALL" && st !== categoryFilterState.status) {
+            return false;
+        }
+        if (searchQ && !String(category?.name || "").toLowerCase().includes(searchQ)) {
+            return false;
+        }
+        return true;
+    });
+
+    const categoriesSummary = element("categories-summary");
+    if (categoriesSummary) {
+        categoriesSummary.textContent = `${filteredCategories.length} categor${filteredCategories.length === 1 ? "y" : "ies"} shown`;
     }
 
-    body.replaceChildren();
-
-    const tableWrap =
-        table.parentElement;
-
-    if (!categories.length) {
+    if (!filteredCategories.length) {
         tableWrap.hidden = true;
         empty.hidden = false;
         return;
@@ -1407,70 +2141,58 @@ function renderCategories() {
     tableWrap.hidden = false;
     empty.hidden = true;
 
-    categories.forEach((category) => {
-        const row =
-            document.createElement("tr");
+    filteredCategories.forEach((category) => {
+        const row = document.createElement("tr");
+        const categoryName = typeof category?.name === "string" ? category.name : "Unnamed category";
 
-        const nameCell =
-            document.createElement("td");
+        const nameCell = document.createElement("td");
+        nameCell.textContent = categoryName;
 
-        nameCell.textContent =
-            typeof category?.name === "string"
-                ? category.name
-                : "Unnamed category";
+        const status = getMetadataStatus(category);
+        const statusCell = document.createElement("td");
+        statusCell.append(createStatusBadge(status));
 
-        const status =
-            getMetadataStatus(category);
+        const actionsCell = document.createElement("td");
+        actionsCell.className = "admin-actions-cell";
 
-        const statusCell =
-            document.createElement("td");
-
-        statusCell.append(
-            createStatusBadge(status)
-        );
-
-        const actionsCell =
-            document.createElement("td");
-
-        actionsCell.className =
-            "admin-actions-cell";
-
-        const actionGroup =
-            document.createElement("div");
-
-        actionGroup.className =
-            "admin-action-group";
-
-        actionGroup.append(
-            createButton(
-                "Edit",
-                "button button-secondary button-small",
-                () => openEditCategoryModal(category)
-            )
-        );
+        const actionGroup = document.createElement("div");
+        actionGroup.className = "admin-action-group";
 
         if (status === "ACTIVE") {
             actionGroup.append(
                 createButton(
+                    "Edit",
+                    "button button-secondary button-small admin-action-btn",
+                    () => openEditCategoryModal(category),
+                    false,
+                    ICONS.edit
+                ),
+                createButton(
                     "Archive",
-                    "button button-warning button-small",
-                    () => archiveCategory(
-                        getCategoryId(category)
-                    )
+                    "button button-warning button-small admin-action-btn",
+                    (event) => archiveCategory(category, event.currentTarget),
+                    false,
+                    ICONS.archive
+                )
+            );
+        } else {
+            actionGroup.append(
+                createButton(
+                    "Restore",
+                    "button button-success button-small admin-action-btn",
+                    (event) => restoreCategory(category, event.currentTarget),
+                    false,
+                    ICONS.publish
                 )
             );
         }
 
-        actionsCell.append(
-            actionGroup
+        actionGroup.append(
+            createEntityMoreMenu(categoryName, (triggerBtn) => deleteCategory(category, triggerBtn))
         );
 
-        row.append(
-            nameCell,
-            statusCell,
-            actionsCell
-        );
-
+        actionsCell.append(actionGroup);
+        row.append(nameCell, statusCell, actionsCell);
         body.append(row);
     });
 }
@@ -1603,41 +2325,149 @@ async function saveCategory(event) {
     }
 }
 
-async function archiveCategory(categoryId) {
+async function archiveCategory(category, triggerButton = null) {
+    const categoryId = typeof category === "object" ? getCategoryId(category) : category;
+    const categoryName = typeof category === "object" && category?.name ? category.name : "this category";
     if (!categoryId) {
-        showToast(
-            "Invalid category ID.",
-            "error"
-        );
-
+        showToast("Invalid category ID.", "error");
         return;
     }
+    if (triggerButton?.disabled) return;
 
-    if (!window.confirm(
-        "Archive this category?"
-    )) {
-        return;
-    }
+    const confirmedCategory = await showConfirmDialog({
+        title: "Archive category",
+        description: `Archive <strong>“${escapeHtml(categoryName)}”</strong>? It will be hidden from public filters and new book selections until restored.`,
+        confirmLabel: "Archive",
+        confirmClass: "button button-warning",
+        variant: "warn",
+    });
+    if (!confirmedCategory) return;
 
+    if (triggerButton) triggerButton.disabled = true;
     try {
-        await api.patch(
-            `/categories/${encodeURIComponent(
-                String(categoryId)
-            )}/archive`
-        );
-
-        showToast(
-            "Category archived successfully.",
-            "success"
-        );
-
+        await api.patch(`/categories/${encodeURIComponent(String(categoryId))}/archive`);
+        showToast(`Category "${categoryName}" archived.`, "success");
         await loadCategories();
     } catch (error) {
-        showToast(
-            friendlyError(error),
-            "error"
-        );
+        showToast(friendlyError(error), "error");
+    } finally {
+        if (triggerButton?.isConnected) triggerButton.disabled = false;
     }
+}
+
+async function restoreCategory(category, triggerButton = null) {
+    const categoryId = getCategoryId(category);
+    const categoryName = category?.name || "this category";
+    if (!categoryId) {
+        showToast("Invalid category ID.", "error");
+        return;
+    }
+    if (triggerButton?.disabled) return;
+
+    const confirmed = await showConfirmDialog({
+        title: "Restore category",
+        description: `Restore <strong>“${escapeHtml(categoryName)}”</strong> back to Active categories?`,
+        confirmLabel: "Restore",
+        confirmClass: "button button-success",
+        variant: "info",
+    });
+    if (!confirmed) return;
+
+    if (triggerButton) triggerButton.disabled = true;
+    try {
+        await api.patch(`/categories/${encodeURIComponent(String(categoryId))}/restore`);
+        showToast(`Category "${categoryName}" restored.`, "success");
+        await loadCategories();
+    } catch (error) {
+        showToast(friendlyError(error), "error");
+    } finally {
+        if (triggerButton?.isConnected) triggerButton.disabled = false;
+    }
+}
+
+async function deleteCategory(category, triggerButton = null) {
+    const categoryId = getCategoryId(category);
+    if (!categoryId) {
+        showToast("Invalid category ID.", "error");
+        return;
+    }
+    if (triggerButton?.disabled) return;
+
+    const categoryName = typeof category?.name === "string" && category.name.trim()
+        ? category.name.trim()
+        : "Unnamed category";
+
+    let associatedBooks = [];
+    if (triggerButton) triggerButton.disabled = true;
+    try {
+        const res = await api.get(`/categories/${encodeURIComponent(String(categoryId))}`);
+        const fetched = res?.data?.category;
+        if (Array.isArray(fetched?.associated_books)) {
+            associatedBooks = fetched.associated_books;
+        }
+    } catch (error) {
+        if (triggerButton?.isConnected) triggerButton.disabled = false;
+        showToast(friendlyError(error), "error");
+        return;
+    } finally {
+        if (triggerButton?.isConnected) triggerButton.disabled = false;
+    }
+
+    if (associatedBooks.length > 0) {
+        await showConfirmDialog({
+            title: "Cannot delete category",
+            description: `<strong>Category:</strong> ${escapeHtml(categoryName)}<br><strong>Associated books:</strong> ${associatedBooks.length}<span class="admin-confirm-meta">This category cannot be deleted because it is assigned to the following book(s):${formatAssociatedBooksHtml(associatedBooks)}</span>Reassign those books to another category or remove the category association first.`,
+            variant: "warn",
+            hideConfirm: true,
+        });
+        return;
+    }
+
+    const confirmed = await showConfirmDialog({
+        title: "Delete category permanently",
+        description: `This action <strong>cannot be undone</strong>. Deletion is restricted if a category is assigned to existing books.<span class="admin-confirm-meta"><strong>Entity:</strong> Category<br><strong>Name:</strong> ${escapeHtml(categoryName)}<br><strong>Associated books:</strong> 0</span>`,
+        confirmLabel: "Delete Permanently",
+        confirmClass: "button button-danger",
+        variant: "danger",
+        requiredText: "DELETE",
+    });
+
+    if (!confirmed) return;
+
+    if (triggerButton) triggerButton.disabled = true;
+    try {
+        await api.delete(`/categories/${encodeURIComponent(String(categoryId))}`);
+        showToast(`Category "${categoryName}" permanently deleted.`, "success");
+        await loadCategories();
+    } catch (error) {
+        showToast(friendlyError(error), "error");
+    } finally {
+        if (triggerButton?.isConnected) triggerButton.disabled = false;
+    }
+}
+
+function bindMetaFilters() {
+    document.querySelectorAll("#authors-status-pills .admin-status-pill").forEach((pill) => {
+        pill.addEventListener("click", () => {
+            authorFilterState.status = pill.dataset.status || "ACTIVE";
+            renderAuthors();
+        });
+    });
+    element("authors-search")?.addEventListener("input", (event) => {
+        authorFilterState.search = event.target.value || "";
+        renderAuthors();
+    });
+
+    document.querySelectorAll("#categories-status-pills .admin-status-pill").forEach((pill) => {
+        pill.addEventListener("click", () => {
+            categoryFilterState.status = pill.dataset.status || "ACTIVE";
+            renderCategories();
+        });
+    });
+    element("categories-search")?.addEventListener("input", (event) => {
+        categoryFilterState.search = event.target.value || "";
+        renderCategories();
+    });
 }
 
 function bindAdminBookFilters() {
@@ -1695,7 +2525,19 @@ function bindAdminBookFilters() {
     element("admin-sort-filter")?.addEventListener("change", () => {
         const raw = element("admin-sort-filter")?.value || "created_at:DESC";
         const [sort, order] = raw.split(":");
-        bookFilterState.sort = normalizeSortValue(sort, order);
+        if (sort === "status") {
+            bookFilterState.sort = `status:${String(order || "ASC").toUpperCase() === "DESC" ? "DESC" : "ASC"}`;
+        } else {
+            bookFilterState.sort = normalizeSortValue(sort, order);
+        }
+        bookFilterState.page = 1;
+        updateSortHeaders();
+        loadBooks();
+    });
+
+    element("admin-page-size")?.addEventListener("change", () => {
+        const parsed = Number.parseInt(element("admin-page-size")?.value || "", 10);
+        bookFilterState.limit = [10, 20, 50].includes(parsed) ? parsed : ADMIN_PAGE_SIZE;
         bookFilterState.page = 1;
         loadBooks();
     });
@@ -1723,6 +2565,72 @@ function bindAdminBookFilters() {
             loadBooks();
         }
     });
+
+    // Sortable column headers (title, status, date)
+    bindSortableColumns();
+}
+
+function bindSortableColumns() {
+    const sortMap = {
+        "admin-th-title": "title",
+        "admin-th-status": "status",
+        "admin-th-date": "publication_date",
+    };
+
+    for (const [thId, sortField] of Object.entries(sortMap)) {
+        const th = element(thId);
+        if (!th) continue;
+
+        th.setAttribute("role", "button");
+        th.setAttribute("tabindex", "0");
+
+        function handleSortClick() {
+            const [currentField, currentOrder] = bookFilterState.sort.split(":");
+            let newOrder = "ASC";
+            if (currentField === sortField) {
+                newOrder = currentOrder === "ASC" ? "DESC" : "ASC";
+            }
+            bookFilterState.sort = `${sortField}:${newOrder}`;
+            bookFilterState.page = 1;
+            updateSortHeaders();
+            syncAdminFilterControls();
+            loadBooks();
+        }
+
+        th.addEventListener("click", handleSortClick);
+        th.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                handleSortClick();
+            }
+        });
+    }
+
+    updateSortHeaders();
+}
+
+function updateSortHeaders() {
+    const sortMap = {
+        "admin-th-title": "title",
+        "admin-th-status": "status",
+        "admin-th-date": "publication_date",
+    };
+
+    const [currentField, currentOrder] = bookFilterState.sort.split(":");
+
+    for (const [thId, sortField] of Object.entries(sortMap)) {
+        const th = element(thId);
+        if (!th) continue;
+        const sortIcon = th.querySelector(".admin-th-sort-icon");
+
+        if (currentField === sortField) {
+            th.setAttribute("aria-sort", currentOrder === "ASC" ? "ascending" : "descending");
+            if (sortIcon) sortIcon.textContent = currentOrder === "ASC" ? "↑" : "↓";
+        } else {
+            th.setAttribute("aria-sort", "none");
+            if (sortIcon) sortIcon.textContent = "⇅";
+        }
+    }
 }
 
 /* =========================================================
@@ -1881,8 +2789,19 @@ export async function init() {
         return;
     }
 
-    populateSortOptions(element("admin-sort-filter"), bookFilterState.sort);
+    const sortSelect = element("admin-sort-filter");
+    populateSortOptions(sortSelect, bookFilterState.sort);
+    if (sortSelect) {
+        const statusAsc = document.createElement("option");
+        statusAsc.value = "status:ASC";
+        statusAsc.textContent = "Status (A to Z)";
+        const statusDesc = document.createElement("option");
+        statusDesc.value = "status:DESC";
+        statusDesc.textContent = "Status (Z to A)";
+        sortSelect.append(statusAsc, statusDesc);
+    }
     bindAdminBookFilters();
+    bindMetaFilters();
     bindTabs();
     bindModalControls();
 

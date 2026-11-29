@@ -184,9 +184,9 @@ async function run() {
     const baseUrl = `http://127.0.0.1:${server.address().port}`;
 
     const stamp = `${Date.now()}_${Math.floor(Math.random() * 10000)}`;
-    const userAEmail = `m275_a_${stamp}@example.com`;
-    const userBEmail = `m275_b_${stamp}@example.com`;
-    const adminEmail = `m275_admin_${stamp}@example.com`;
+    const userAEmail = `m275_a_${stamp}@gmail.com`;
+    const userBEmail = `m275_b_${stamp}@gmail.com`;
+    const adminEmail = `m275_admin_${stamp}@gmail.com`;
     const password = `M275!Pass#${stamp}`;
 
     const createdUserIds = [];
@@ -212,6 +212,7 @@ async function run() {
             headers: { Origin: AUTH_ORIGIN },
             body: { fullName: 'M275 Admin', email: adminEmail, password },
         });
+        await pool.query('UPDATE users SET email_verified = 1 WHERE email IN (?, ?, ?)', [userAEmail, userBEmail, adminEmail]);
         assert('Synthetic accounts created (201)', regA.status === 201 && regB.status === 201 && regAdmin.status === 201, [regA.status, regB.status, regAdmin.status]);
 
         const userAId = regA.json.data.user.user_id;
@@ -515,13 +516,14 @@ async function run() {
         assert('TTS RATE_RANGE is 0.5..3 step 0.25 default 1',
             ttsMod.RATE_RANGE.min === 0.5 && ttsMod.RATE_RANGE.max === 3 && ttsMod.RATE_RANGE.step === 0.25 && ttsMod.RATE_RANGE.def === 1,
             ttsMod.RATE_RANGE);
-        assert('TTS PITCH_RANGE is 0.5..3 step 0.25 default 1',
-            ttsMod.PITCH_RANGE.min === 0.5 && ttsMod.PITCH_RANGE.max === 3 && ttsMod.PITCH_RANGE.step === 0.25 && ttsMod.PITCH_RANGE.def === 1,
+        assert('TTS PITCH_RANGE is 0.5..2 step 0.25 default 1',
+            ttsMod.PITCH_RANGE.min === 0.5 && ttsMod.PITCH_RANGE.max === 2 && ttsMod.PITCH_RANGE.step === 0.25 && ttsMod.PITCH_RANGE.def === 1,
             ttsMod.PITCH_RANGE);
 
-        const validStops = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3];
-        assert('All expected speed/pitch stops (0.5x..3x) validate cleanly',
-            validStops.every((v) => ttsMod.validateTtsValue(v, ttsMod.RATE_RANGE) === v && ttsMod.validateTtsValue(v, ttsMod.PITCH_RANGE) === v));
+        const validSpeedStops = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3];
+        const validPitchStops = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+        assert('All expected speed (0.5x..3x) and pitch (0.5x..2x) stops validate cleanly',
+            validSpeedStops.every((v) => ttsMod.validateTtsValue(v, ttsMod.RATE_RANGE) === v) && validPitchStops.every((v) => ttsMod.validateTtsValue(v, ttsMod.PITCH_RANGE) === v));
         assert('TTS rejects out-of-range/invalid rate & pitch values (>3, <0.5, NaN, Infinity, non-numeric)',
             ttsMod.validateTtsValue(4, ttsMod.RATE_RANGE) === 1 &&
             ttsMod.validateTtsValue(3.25, ttsMod.RATE_RANGE) === 1 &&
@@ -534,9 +536,9 @@ async function run() {
             ttsMod.formatTtsMultiplier(1) === '1×' && ttsMod.formatTtsMultiplier(3) === '3×' && ttsMod.formatTtsMultiplier(0.75) === '0.75×');
 
         const readHtml = fs.readFileSync(path.resolve(__dirname, '..', 'frontend', 'read.html'), 'utf8');
-        assert('read.html enforces speed slider max="3" and pitch min="0.5" max="3" step="0.25"',
+        assert('read.html enforces speed slider max="3" and pitch min="0.5" max="2" step="0.25"',
             readHtml.includes('id="read-audio-speed" min="0.5" max="3" step="0.25" value="1"') &&
-            readHtml.includes('id="read-audio-pitch" min="0.5" max="3" step="0.25" value="1"') &&
+            readHtml.includes('id="read-audio-pitch" min="0.5" max="2" step="0.25" value="1"') &&
             readHtml.includes('id="read-mode-switch"') &&
             readHtml.includes('id="read-pdf-viewer"'),
             'HTML check failed');

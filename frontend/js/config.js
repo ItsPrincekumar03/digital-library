@@ -37,8 +37,12 @@ export const FRONTEND_BASE_URL = hasWindow && window.location?.origin
     : `http://${hostname}:3000`;
 
 export const API_ENDPOINTS = Object.freeze({
+    config: "/auth/config",
     register: "/auth/register",
     login: "/auth/login",
+    google: "/auth/google",
     logout: "/auth/logout",
-    me: "/auth/me"
+    me: "/auth/me",
+    verifyEmail: "/auth/verify-email",
+    resendVerification: "/auth/resend-verification"
 });

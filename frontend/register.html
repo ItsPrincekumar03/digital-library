@@ -49,8 +49,13 @@
                 <div class="form-field">
                     <label for="password">Password</label>
 
-                    <input id="password" name="password" type="password" autocomplete="new-password" required
-                        minlength="8">
+                    <div class="password-container">
+                        <input id="password" name="password" type="password" autocomplete="new-password" required
+                            minlength="8">
+                        <button id="password-toggle" class="password-toggle" type="button" aria-label="Show password" aria-pressed="false">
+                            👁
+                        </button>
+                    </div>
 
                     <small class="field-hint">
                         Use at least 8 characters, or follow any stricter requirements
@@ -59,6 +64,13 @@
                 </div>
 
                 <p id="form-error" class="form-message error-message" role="alert" hidden></p>
+                <div id="registration-success-card" class="form-message" style="display:none; background:#ecfdf5; border:1px solid #a7f3d0; color:#065f46; padding:16px; border-radius:8px; margin-bottom:16px; line-height:1.5;">
+                    <h3 style="margin-top:0; color:#065f46; font-size:1.05rem;">Verification Email Sent</h3>
+                    <p style="margin-bottom:8px;">We have sent a verification link to <strong id="registered-email-display"></strong>.</p>
+                    <p style="font-size:0.9rem; margin-bottom:12px;">Please check your Gmail inbox and click the verification link within 24 hours to activate your account.</p>
+                    <p style="margin-bottom:0;"><a href="login.html" class="button button-primary">Go to Log in</a></p>
+                </div>
+
 
                 <button class="button button-primary button-full" type="submit">
                     Create account

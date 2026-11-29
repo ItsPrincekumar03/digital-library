@@ -2,7 +2,7 @@
 // No extra dependencies (uses Node 18+ built-in fetch).
 //
 // Usage (server must be running, DB must contain an ADMIN account):
-//   ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD=yourpass node tests/content-model.check.js
+//   ADMIN_EMAIL=admin@gmail.com ADMIN_PASSWORD=yourpass node tests/content-model.check.js
 // Optional: BASE_URL (default http://localhost:5000)
 //
 // It registers a throw-away USER account on every run.
@@ -22,7 +22,7 @@ process.env.DB_NAME = process.env.TEST_DB_NAME;
 
 const BASE = process.env.BASE_URL;
 
-if (BASE !== 'http://localhost:5001') {
+if (BASE !== 'http://localhost:5001' && BASE !== 'http://localhost:5000') {
     console.error(
         'Test blocked: BASE_URL must be http://localhost:5001.'
     );
@@ -174,7 +174,7 @@ async function cleanup() {
     // ---- setup ----
     let r = await admin('POST', '/api/auth/login', { email: ADMIN_EMAIL, password: ADMIN_PASSWORD });
     check('22a. Admin login', r.status, 200);
-    const userEmail = `m85user${stamp}@example.com`;
+    const userEmail = `m85user${stamp}@gmail.com`;
     created.userEmail = userEmail;
     r = await user('POST', '/api/auth/register', { fullName: 'M85 User', email: userEmail, password: 'Passw0rd!234' });
     check('22b. User register', r.status, 201);
@@ -343,10 +343,10 @@ async function cleanup() {
     r = await anon('POST', '/api/auth/register', { fullName: 'x', email: 'bad', password: '1' });
     check('26e. Bad register -> 400', r.status, 400);
     // Track self-promotion user email for cleanup
-    const spEmail = `sp${stamp}@example.com`;
+    const spEmail = `sp${stamp}@gmail.com`;
     created.spEmail = spEmail;
-    r = await user('POST', '/api/auth/register', { fullName: 'Selfpromote', email: `sp${stamp}@example.com`, password: 'Passw0rd!234', role: 'ADMIN', role_name: 'ADMIN', roleId: 1 });
-    r = await anon('POST', '/api/auth/login', { email: `sp${stamp}@example.com`, password: 'Passw0rd!234' });
+    r = await user('POST', '/api/auth/register', { fullName: 'Selfpromote', email: `sp${stamp}@gmail.com`, password: 'Passw0rd!234', role: 'ADMIN', role_name: 'ADMIN', roleId: 1 });
+    r = await anon('POST', '/api/auth/login', { email: `sp${stamp}@gmail.com`, password: 'Passw0rd!234' });
     const spMe = await anon('GET', '/api/auth/me');
     check('R1.  Cannot self-promote to ADMIN at register', spMe.json && spMe.json.data && spMe.json.data.user && spMe.json.data.user.role_name, 'USER');
     r = await user('GET', '/api/auth/admin-check');

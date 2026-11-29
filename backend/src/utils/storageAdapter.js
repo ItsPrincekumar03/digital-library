@@ -1,12 +1,11 @@
 'use strict';
 
 /**
- * Module 29 - Local filesystem storage adapter.
+ * Module 29 & 30.2 - Local and Configurable Filesystem Storage Adapter.
  *
- * Provides a small, provider-independent storage interface used by the
- * existing upload and retrieval services. The local adapter preserves
- * the current development workflow. A production adapter (e.g. S3-compatible
- * object storage) can be implemented by following the same interface.
+ * Provides a provider-independent storage interface with support for a
+ * configurable STORAGE_ROOT environment variable (essential for dedicated
+ * persistent data directories on Enzonic/cloud containers).
  *
  * Interface:
  *   save(filePath, data)          - Save a file
@@ -22,11 +21,19 @@ const path = require('path');
 
 class LocalStorageAdapter {
     constructor(baseDirectory) {
-        this.baseDirectory = path.resolve(baseDirectory);
+        const root = baseDirectory || (process.env.STORAGE_ROOT ? path.resolve(process.env.STORAGE_ROOT) : path.resolve(__dirname, '..', '..', '..', 'uploads'));
+        this.baseDirectory = path.resolve(root);
     }
 
     _resolve(safeRelativePath) {
-        const safe = path.basename(String(safeRelativePath || ''));
+        const raw = String(safeRelativePath || '');
+        if (raw.includes('..') || path.isAbsolute(raw)) {
+            const err = new Error('Path escapes storage directory.');
+            err.status = 400;
+            throw err;
+        }
+
+        const safe = path.basename(raw);
         const resolved = path.resolve(this.baseDirectory, safe);
         if (!resolved.startsWith(this.baseDirectory + path.sep) && resolved !== this.baseDirectory) {
             const err = new Error('Path escapes storage directory.');
@@ -74,7 +81,8 @@ class LocalStorageAdapter {
     }
 
     async list(directory) {
-        const fullPath = this._resolve(directory || '');
+        const safeDir = path.basename(String(directory || ''));
+        const fullPath = path.resolve(this.baseDirectory, safeDir);
         const entries = await fs.readdir(fullPath, { withFileTypes: true });
         return entries.map((e) => ({
             name: e.name,

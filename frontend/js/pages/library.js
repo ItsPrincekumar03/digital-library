@@ -9,8 +9,10 @@ import {
     populateSortOptions,
 } from "../bookFilters.js";
 
-const PAGE_SIZE = 20;
+const DEFAULT_PAGE_SIZE = 20;
+const ALLOWED_PAGE_SIZES = new Set([12, 20, 40]);
 const MAX_SEARCH_LENGTH = 200;
+const SEARCH_DEBOUNCE_MS = 300;
 
 function element(id) {
     return document.getElementById(id);
@@ -19,67 +21,74 @@ function element(id) {
 function readStateFromUrl() {
     const params = new URLSearchParams(window.location.search);
 
-    const pageValue = Number.parseInt(
-        params.get("page") || "1",
-        10
-    );
+    const pageValue = Number.parseInt(params.get("page") || "1", 10);
+    const page = Number.isInteger(pageValue) && pageValue > 0 ? pageValue : 1;
 
-    const page =
-        Number.isInteger(pageValue) && pageValue > 0
-            ? pageValue
-            : 1;
+    const limitValue = Number.parseInt(params.get("limit") || String(DEFAULT_PAGE_SIZE), 10);
+    const limit = ALLOWED_PAGE_SIZES.has(limitValue) ? limitValue : DEFAULT_PAGE_SIZE;
+
+    const rawFormat = (params.get("fileFormat") || "").trim().toUpperCase();
+    const fileFormat = rawFormat === "PDF" || rawFormat === "EPUB" ? rawFormat : "";
+
+    const rawView = (params.get("view") || "").trim().toLowerCase();
+    const view = rawView === "list" ? "list" : "grid";
 
     return {
         page,
-        search: (params.get("search") || "")
-            .slice(0, MAX_SEARCH_LENGTH),
-
+        limit,
+        search: (params.get("search") || "").trim().slice(0, MAX_SEARCH_LENGTH),
         category: params.get("category") || "",
-
-        sort: normalizeSortValue(params.get("sort"), params.get("order"))
+        fileFormat,
+        sort: normalizeSortValue(params.get("sort"), params.get("order")),
+        view,
     };
 }
 
 let state = readStateFromUrl();
 let currentBooks = [];
 let availableCategories = [];
+let recentBooksCache = null;
 let requestNumber = 0;
 let savedBookIds = new Set();
+let searchDebounceTimer = null;
 
 function updateUrl() {
     const params = new URLSearchParams();
-
     params.set("page", String(state.page));
 
+    if (state.limit !== DEFAULT_PAGE_SIZE) {
+        params.set("limit", String(state.limit));
+    }
     if (state.search) {
         params.set("search", state.search);
     }
-
     if (state.category) {
         params.set("category", state.category);
     }
+    if (state.fileFormat) {
+        params.set("fileFormat", state.fileFormat);
+    }
 
     const [sort, order] = state.sort.split(":");
-
     if (sort !== "created_at" || order !== "DESC") {
         params.set("sort", sort);
         params.set("order", order);
     }
+    if (state.view === "list") {
+        params.set("view", "list");
+    }
 
     const query = params.toString();
+    const nextUrl = query ? `${window.location.pathname}?${query}` : window.location.pathname;
+    window.history.replaceState(null, "", nextUrl);
+}
 
-    const nextUrl = query
-        ? `${window.location.pathname}?${query}`
-        : window.location.pathname;
-
-    window.history.replaceState(
-        null,
-        "",
-        nextUrl
-    );
+function hasActiveFilters() {
+    return Boolean(state.search || state.category || state.fileFormat);
 }
 
 function showMessage(node, message) {
+    if (!node) return;
     node.textContent = message;
     node.hidden = !message;
 }
@@ -88,118 +97,55 @@ function friendlyError(error) {
     if (!error || typeof error.status !== "number") {
         return "The library could not be loaded. Check your connection and try again.";
     }
-
-    if (error.status === 401) {
-        return "Please log in to browse the library.";
-    }
-
-    if (error.status === 403) {
-        return "Your account does not have access to this library.";
-    }
-
-    if (error.status === 404) {
-        return "The requested library information could not be found.";
-    }
-
-    if (error.status === 429) {
-        return "Too many requests. Wait a moment, then try again.";
-    }
-
-    if (error.status >= 500) {
-        return "The library server is temporarily unavailable. Please try again later.";
-    }
-
+    if (error.status === 401) return "Please log in to browse the library.";
+    if (error.status === 403) return "Your account does not have access to this library.";
+    if (error.status === 404) return "The requested library information could not be found.";
+    if (error.status === 429) return "Too many requests. Wait a moment, then try again.";
+    if (error.status >= 500) return "The library server is temporarily unavailable. Please try again later.";
     return "The library request could not be completed. Please try again.";
-}
-
-function setCoverImage(image, placeholder, book, altText) {
-    const bookId = book?.book_id;
-    const fallbackApiPath = Number.isSafeInteger(Number(bookId)) && Number(bookId) >= 1
-        ? `/books/${encodeURIComponent(String(bookId))}/cover`
-        : "";
-    loadCoverIntoElements(image, placeholder, {
-        coverPath: book?.cover_path || "",
-        fallbackApiPath,
-        altText: altText || "Book cover",
-    });
 }
 
 function openBook(bookId) {
     const numericBookId = Number(bookId);
-
-    if (
-        !Number.isSafeInteger(numericBookId) ||
-        numericBookId < 1
-    ) {
-        showMessage(
-            element("library-error"),
-            "This book does not have a valid ID."
-        );
-
+    if (!Number.isSafeInteger(numericBookId) || numericBookId < 1) {
+        showMessage(element("library-error"), "This book does not have a valid ID.");
         return;
     }
 
-    /*
-     * Build the exact book URL.
-     *
-     * Using window.location.assign() here avoids relying on any
-     * clean-URL/static-server behavior that may alter a normal
-     * anchor navigation.
-     */
-    const bookUrl =
-        new URL(
-            "book.html",
-            window.location.href
-        );
-
-    bookUrl.searchParams.set(
-        "id",
-        String(numericBookId)
-    );
-
-    window.location.assign(
-        bookUrl.href
-    );
+    const bookUrl = new URL("book.html", window.location.href);
+    bookUrl.searchParams.set("id", String(numericBookId));
+    window.location.assign(bookUrl.href);
 }
 
 function formatDate(value) {
-    if (!value) {
-        return "";
-    }
+    if (!value) return "";
     const parsed = new Date(value);
-    if (Number.isNaN(parsed.getTime())) {
-        return String(value);
-    }
-    return parsed.toLocaleDateString();
+    if (Number.isNaN(parsed.getTime())) return "";
+    return parsed.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }
 
 function buildRelationBadges(book) {
     const wrap = document.createElement("div");
     wrap.className = "book-card-badges";
-    const authors = Array.isArray(book.authors) ? book.authors : [];
+
     const categories = Array.isArray(book.categories) ? book.categories : [];
-    for (const author of authors.slice(0, 2)) {
-        if (author?.name) {
-            const badge = document.createElement("span");
-            badge.className = "book-meta-badge";
-            badge.textContent = author.name;
-            wrap.append(badge);
-        }
-    }
     for (const category of categories.slice(0, 2)) {
         if (category?.name) {
             const badge = document.createElement("span");
             badge.className = "book-meta-badge";
             badge.textContent = category.name;
+            badge.title = category.name;
             wrap.append(badge);
         }
     }
+
     if (book.file_format) {
         const fmt = document.createElement("span");
         fmt.className = "book-meta-badge book-meta-badge-format";
         fmt.textContent = String(book.file_format).toUpperCase();
         wrap.append(fmt);
     }
+
     return wrap;
 }
 
@@ -220,17 +166,19 @@ async function loadSavedBookIds() {
 function syncSaveControls(saveButton, removeButton, bookId, bookTitle) {
     const isSaved = savedBookIds.has(Number(bookId));
     if (isSaved) {
-        saveButton.textContent = "Saved to My Library";
+        saveButton.textContent = "Saved";
         saveButton.className = "button button-saved";
         saveButton.disabled = true;
+        saveButton.title = "Saved to My Library";
         saveButton.setAttribute("aria-pressed", "true");
         saveButton.setAttribute("aria-label", `${bookTitle} is saved to My Library`);
         removeButton.hidden = false;
         removeButton.disabled = false;
     } else {
-        saveButton.textContent = "Save to My Library";
+        saveButton.textContent = "Save";
         saveButton.className = "button button-secondary";
         saveButton.disabled = false;
+        saveButton.title = "Save to My Library";
         saveButton.setAttribute("aria-pressed", "false");
         saveButton.setAttribute("aria-label", `Save ${bookTitle} to My Library`);
         removeButton.hidden = true;
@@ -247,6 +195,7 @@ function createBookCard(book) {
 
     const cover = document.createElement("img");
     cover.className = "book-card-cover";
+    cover.loading = "lazy";
     cover.hidden = true;
 
     const placeholder = document.createElement("div");
@@ -257,7 +206,7 @@ function createBookCard(book) {
         ? `/books/${encodeURIComponent(String(book.book_id))}/cover`
         : "";
 
-    const bookTitle = typeof book.title === "string" && book.title.trim() ? book.title : "Untitled book";
+    const bookTitle = typeof book.title === "string" && book.title.trim() ? book.title.trim() : "Untitled book";
     loadCoverIntoElements(cover, placeholder, {
         coverPath: book.cover_path,
         fallbackApiPath,
@@ -270,23 +219,39 @@ function createBookCard(book) {
     content.className = "book-card-content";
 
     const title = document.createElement("h3");
+    title.className = "book-card-title";
     title.textContent = bookTitle;
+    title.title = bookTitle;
+    content.append(title);
+
+    const authors = Array.isArray(book.authors) ? book.authors : [];
+    const authorNames = authors.map((a) => a?.name).filter(Boolean);
+    if (authorNames.length > 0) {
+        const authorLine = document.createElement("p");
+        authorLine.className = "book-card-author";
+        authorLine.textContent = authorNames.join(", ");
+        authorLine.title = authorNames.join(", ");
+        content.append(authorLine);
+    }
 
     const badges = buildRelationBadges(book);
+    if (badges.childElementCount > 0) {
+        content.append(badges);
+    }
 
-    const description = document.createElement("p");
-    description.className = "book-card-description";
-    description.textContent = typeof book.description === "string" && book.description.trim()
-        ? book.description
-        : "No description available.";
+    if (typeof book.description === "string" && book.description.trim()) {
+        const description = document.createElement("p");
+        description.className = "book-card-description";
+        description.textContent = book.description.trim();
+        content.append(description);
+    }
 
-    const meta = document.createElement("p");
-    meta.className = "book-card-meta";
     const formattedDate = formatDate(book.publication_date);
     if (formattedDate) {
+        const meta = document.createElement("p");
+        meta.className = "book-card-meta";
         meta.textContent = `Published ${formattedDate}`;
-    } else {
-        meta.textContent = "Publication date unavailable";
+        content.append(meta);
     }
 
     const actions = document.createElement("div");
@@ -297,9 +262,7 @@ function createBookCard(book) {
     viewButton.className = "button button-primary";
     viewButton.textContent = "View book";
     viewButton.setAttribute("aria-label", `View book: ${bookTitle}`);
-    viewButton.addEventListener("click", () => {
-        openBook(book.book_id);
-    });
+    viewButton.addEventListener("click", () => openBook(book.book_id));
 
     const saveButton = document.createElement("button");
     saveButton.type = "button";
@@ -307,7 +270,8 @@ function createBookCard(book) {
     const removeButton = document.createElement("button");
     removeButton.type = "button";
     removeButton.className = "button button-danger";
-    removeButton.textContent = "Remove from My Library";
+    removeButton.textContent = "Remove";
+    removeButton.title = "Remove from My Library";
     removeButton.setAttribute("aria-label", `Remove ${bookTitle} from My Library`);
 
     syncSaveControls(saveButton, removeButton, book.book_id, bookTitle);
@@ -316,7 +280,7 @@ function createBookCard(book) {
         const idNum = Number(book.book_id);
         if (savedBookIds.has(idNum) || saveButton.disabled) return;
         saveButton.disabled = true;
-        saveButton.textContent = "Saving?";
+        saveButton.textContent = "Saving…";
         try {
             await api.post(`/private-library/saved/${encodeURIComponent(String(idNum))}`, {});
             savedBookIds.add(idNum);
@@ -334,7 +298,7 @@ function createBookCard(book) {
         const ok = window.confirm(`Remove "${bookTitle}" from your personal library? The original book will remain in the public library.`);
         if (!ok) return;
         removeButton.disabled = true;
-        removeButton.textContent = "Removing?";
+        removeButton.textContent = "Removing…";
         try {
             await api.delete(`/private-library/saved/${encodeURIComponent(String(idNum))}`);
             savedBookIds.delete(idNum);
@@ -342,108 +306,236 @@ function createBookCard(book) {
         } catch (err) {
             ui.showToast(err?.message || "Could not remove book from your private library.", "error");
         } finally {
-            removeButton.textContent = "Remove from My Library";
+            removeButton.textContent = "Remove";
             syncSaveControls(saveButton, removeButton, idNum, bookTitle);
         }
     });
 
     actions.append(viewButton, saveButton, removeButton);
-    content.append(title, badges, description, meta, actions);
+    content.append(actions);
     card.append(coverWrap, content);
     return card;
 }
 
-function renderBooks(
-    books,
-    meta
-) {
-    const grid =
-        element("book-grid");
+function syncViewMode() {
+    const grid = element("book-grid");
+    const gridBtn = element("view-grid-btn");
+    const listBtn = element("view-list-btn");
+    const isList = state.view === "list";
 
-    grid.replaceChildren();
+    if (grid) {
+        grid.classList.toggle("is-list-view", isList);
+    }
+    if (gridBtn) {
+        gridBtn.classList.toggle("is-active", !isList);
+        gridBtn.setAttribute("aria-pressed", !isList ? "true" : "false");
+    }
+    if (listBtn) {
+        listBtn.classList.toggle("is-active", isList);
+        listBtn.setAttribute("aria-pressed", isList ? "true" : "false");
+    }
+}
 
-    const searchedBooks = books;
+function renderActiveFilterChips() {
+    const container = element("library-active-filters");
+    const resetBtn = element("reset-filters");
+    const active = hasActiveFilters();
 
-    const summary =
-        element("results-summary");
+    if (resetBtn) {
+        resetBtn.hidden = !active;
+    }
+    if (!container) return;
 
-    const total = Number.isFinite(Number(meta?.totalItems))
-        ? Number(meta.totalItems)
-        : searchedBooks.length;
-
-    if (
-        state.search ||
-        state.category
-    ) {
-        summary.textContent =
-            `${total} matching book${total === 1 ? "" : "s"}`;
-    } else {
-        summary.textContent =
-            `${total} published book${total === 1 ? "" : "s"
-            } in the catalog`;
+    container.replaceChildren();
+    if (!active) {
+        container.hidden = true;
+        return;
     }
 
-    for (const book of searchedBooks) {
-        grid.append(
-            createBookCard(book)
-        );
+    const chips = [];
+    if (state.search) {
+        chips.push({
+            label: `Search: "${state.search}"`,
+            clear: () => {
+                state.search = "";
+                const input = element("library-search");
+                if (input) input.value = "";
+            },
+        });
+    }
+    if (state.category) {
+        const matched = availableCategories.find((c) => String(c.category_id) === String(state.category));
+        chips.push({
+            label: `Category: ${matched?.name || state.category}`,
+            clear: () => {
+                state.category = "";
+                const select = element("category-filter");
+                if (select) select.value = "";
+            },
+        });
+    }
+    if (state.fileFormat) {
+        chips.push({
+            label: `Format: ${state.fileFormat}`,
+            clear: () => {
+                state.fileFormat = "";
+                const select = element("format-filter");
+                if (select) select.value = "";
+            },
+        });
     }
 
-    const empty =
-        element("library-empty");
+    container.hidden = chips.length === 0;
+    for (const chip of chips) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "library-filter-chip";
+        btn.setAttribute("aria-label", `Remove ${chip.label}`);
+        btn.textContent = `${chip.label} ×`;
+        btn.addEventListener("click", () => {
+            chip.clear();
+            state.page = 1;
+            updateUrl();
+            loadBooks();
+        });
+        container.append(btn);
+    }
+}
 
-    const emptyMessage =
-        element("library-empty-message");
+function renderDiscoverySections() {
+    const discoveryEl = element("library-discovery");
+    const categoriesWrap = element("discovery-categories-wrap");
+    const categoriesBox = element("discovery-categories");
+    const recentWrap = element("discovery-recent-wrap");
+    const recentBox = element("discovery-recent");
+    if (!discoveryEl) return;
 
-    if (searchedBooks.length === 0) {
-        if (
-            state.search &&
-            state.category
-        ) {
-            emptyMessage.textContent =
-                "No books on this page match that search and category.";
-        } else if (state.search) {
-            emptyMessage.textContent =
-                "No books on this page match that search.";
-        } else if (state.category) {
-            emptyMessage.textContent =
-                "No books on this page are in the selected category.";
-        } else {
-            emptyMessage.textContent =
-                "There are no published books on this page.";
+    const showDiscovery = !hasActiveFilters() && state.page === 1;
+    if (!showDiscovery) {
+        discoveryEl.hidden = true;
+        return;
+    }
+
+    let hasAnyBlock = false;
+
+    if (categoriesWrap && categoriesBox && availableCategories.length > 0) {
+        categoriesBox.replaceChildren();
+        for (const cat of availableCategories) {
+            if (!cat?.category_id || typeof cat?.name !== "string") continue;
+            const pill = document.createElement("button");
+            pill.type = "button";
+            pill.className = "discovery-category-pill";
+            pill.textContent = cat.name;
+            pill.addEventListener("click", () => {
+                state.category = String(cat.category_id);
+                state.page = 1;
+                const catSelect = element("category-filter");
+                if (catSelect) catSelect.value = state.category;
+                updateUrl();
+                loadBooks();
+            });
+            categoriesBox.append(pill);
         }
+        categoriesWrap.hidden = categoriesBox.childElementCount === 0;
+        if (!categoriesWrap.hidden) hasAnyBlock = true;
+    }
 
+    if (recentWrap && recentBox && Array.isArray(recentBooksCache) && recentBooksCache.length > 0) {
+        recentBox.replaceChildren();
+        for (const book of recentBooksCache.slice(0, 5)) {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "discovery-recent-card";
+            btn.addEventListener("click", () => openBook(book.book_id));
+
+            const thumb = document.createElement("div");
+            thumb.className = "discovery-recent-thumb";
+            const img = document.createElement("img");
+            img.loading = "lazy";
+            img.hidden = true;
+            const ph = document.createElement("div");
+            ph.className = "cover-placeholder";
+            ph.textContent = "Book";
+            const bookTitle = typeof book.title === "string" && book.title.trim() ? book.title.trim() : "Untitled book";
+            loadCoverIntoElements(img, ph, {
+                coverPath: book.cover_path,
+                fallbackApiPath: `/books/${encodeURIComponent(String(book.book_id))}/cover`,
+                altText: `Cover of ${bookTitle}`,
+            });
+            thumb.append(img, ph);
+
+            const info = document.createElement("div");
+            info.className = "discovery-recent-info";
+            const t = document.createElement("span");
+            t.className = "discovery-recent-title";
+            t.textContent = bookTitle;
+            info.append(t);
+
+            const authorNames = Array.isArray(book.authors) ? book.authors.map((a) => a?.name).filter(Boolean) : [];
+            if (authorNames.length > 0) {
+                const a = document.createElement("span");
+                a.className = "discovery-recent-author";
+                a.textContent = authorNames.join(", ");
+                info.append(a);
+            }
+
+            btn.append(thumb, info);
+            recentBox.append(btn);
+        }
+        recentWrap.hidden = false;
+        hasAnyBlock = true;
+    } else if (recentWrap) {
+        recentWrap.hidden = true;
+    }
+
+    discoveryEl.hidden = !hasAnyBlock;
+}
+
+function renderBooks(books, meta) {
+    const grid = element("book-grid");
+    grid.replaceChildren();
+    syncViewMode();
+    renderActiveFilterChips();
+    renderDiscoverySections();
+
+    const summary = element("results-summary");
+    const total = Number.isFinite(Number(meta?.totalItems)) ? Number(meta.totalItems) : books.length;
+
+    if (hasActiveFilters()) {
+        summary.textContent = `${total} matching book${total === 1 ? "" : "s"}`;
+    } else {
+        summary.textContent = `${total} published book${total === 1 ? "" : "s"} in the catalogue`;
+    }
+
+    for (const book of books) {
+        grid.append(createBookCard(book));
+    }
+
+    const empty = element("library-empty");
+    const emptyMessage = element("library-empty-message");
+    const emptyReset = element("empty-reset-filters");
+
+    if (books.length === 0) {
+        if (hasActiveFilters()) {
+            emptyMessage.textContent = "No published books match your current search or filters.";
+            if (emptyReset) emptyReset.hidden = false;
+        } else {
+            emptyMessage.textContent = "There are no published books in the catalogue yet.";
+            if (emptyReset) emptyReset.hidden = true;
+        }
         empty.hidden = false;
     } else {
         empty.hidden = true;
+        if (emptyReset) emptyReset.hidden = true;
     }
 
-    const totalPages =
-        Math.max(
-            1,
-            Number.parseInt(
-                meta?.totalPages,
-                10
-            ) || 1
-        );
+    const totalPages = Math.max(1, Number.parseInt(meta?.totalPages, 10) || 1);
+    const page = Math.min(state.page, totalPages);
 
-    const page =
-        Math.min(
-            state.page,
-            totalPages
-        );
-
-    element("pagination").hidden =
-        totalPages <= 1;
-
-    element("previous-page").disabled =
-        page <= 1;
-
-    element("next-page").disabled =
-        page >= totalPages;
-
-    element("page-indicator").textContent =
-        `Page ${page} of ${totalPages}`;
+    element("pagination").hidden = totalPages <= 1;
+    element("previous-page").disabled = page <= 1;
+    element("next-page").disabled = page >= totalPages;
+    element("page-indicator").textContent = `Page ${page} of ${totalPages}`;
 }
 
 async function loadCategories() {
@@ -456,345 +548,237 @@ async function loadCategories() {
     );
 }
 
+async function loadRecentlyAdded() {
+    if (recentBooksCache !== null) return;
+    try {
+        const res = await api.get("/books?page=1&limit=5&sort=created_at&order=DESC");
+        const list = res?.data?.books;
+        recentBooksCache = Array.isArray(list) ? list : [];
+    } catch (_) {
+        recentBooksCache = [];
+    }
+}
+
 async function loadBooks() {
-    const thisRequest =
-        ++requestNumber;
+    const thisRequest = ++requestNumber;
 
-    const loading =
-        element("library-loading");
+    const loading = element("library-loading");
+    const errorBox = element("library-error");
+    const grid = element("book-grid");
 
-    const errorBox =
-        element("library-error");
-
-    const grid =
-        element("book-grid");
-
-    loading.hidden =
-        false;
-
-    errorBox.hidden =
-        true;
-
-    element(
-        "library-empty"
-    ).hidden = true;
-
-    grid.setAttribute(
-        "aria-busy",
-        "true"
-    );
+    loading.hidden = false;
+    errorBox.hidden = true;
+    element("library-empty").hidden = true;
+    grid.setAttribute("aria-busy", "true");
 
     try {
-        const [
+        const [sort, order] = state.sort.split(":");
+        const params = new URLSearchParams({
+            page: String(state.page),
+            limit: String(state.limit),
             sort,
-            order
-        ] = state.sort.split(":");
+            order,
+        });
 
-        const params =
-            new URLSearchParams({
-                page: String(
-                    state.page
-                ),
-                limit: String(
-                    PAGE_SIZE
-                ),
-                sort,
-                order
-            });
+        if (state.search) params.set("search", state.search);
+        if (state.category) params.set("category", state.category);
+        if (state.fileFormat) params.set("fileFormat", state.fileFormat);
 
-        if (state.search) {
-            params.set("search", state.search);
+        const response = await api.get(`/books?${params.toString()}`);
+        const books = response?.data?.books;
+        const meta = response?.data?.meta;
+
+        if (!Array.isArray(books) || !meta || typeof meta !== "object") {
+            throw new Error("The book response did not match the current API format.");
         }
 
-        if (state.category) {
-            params.set("category", state.category);
-        }
+        if (thisRequest !== requestNumber) return;
 
-        const response =
-            await api.get(
-                `/books?${params.toString()}`
-            );
-
-        const books =
-            response?.data?.books;
-
-        const meta =
-            response?.data?.meta;
-
-        if (
-            !Array.isArray(books) ||
-            !meta ||
-            typeof meta !== "object"
-        ) {
-            throw new Error(
-                "The book response did not match the current API format."
-            );
-        }
-
-        if (
-            thisRequest !==
-            requestNumber
-        ) {
-            return;
-        }
-
-        currentBooks =
-            books;
-
-        renderBooks(
-            currentBooks,
-            meta
-        );
+        currentBooks = books;
+        renderBooks(currentBooks, meta);
     } catch (error) {
-        if (
-            thisRequest !==
-            requestNumber
-        ) {
-            return;
-        }
+        if (thisRequest !== requestNumber) return;
 
         grid.replaceChildren();
-
-        showMessage(
-            errorBox,
-            friendlyError(error)
-        );
-
-        element(
-            "library-empty"
-        ).hidden = true;
-
-        element(
-            "pagination"
-        ).hidden = true;
+        showMessage(errorBox, friendlyError(error));
+        element("library-empty").hidden = true;
+        element("pagination").hidden = true;
     } finally {
-        if (
-            thisRequest ===
-            requestNumber
-        ) {
-            loading.hidden =
-                true;
-
-            grid.setAttribute(
-                "aria-busy",
-                "false"
-            );
+        if (thisRequest === requestNumber) {
+            loading.hidden = true;
+            grid.setAttribute("aria-busy", "false");
         }
     }
 }
 
-function applyControlsToState() {
-    state.search =
-        element(
-            "library-search"
-        ).value
-            .trim()
-            .slice(
-                0,
-                MAX_SEARCH_LENGTH
-            );
+function resetAllFilters() {
+    if (searchDebounceTimer) {
+        clearTimeout(searchDebounceTimer);
+        searchDebounceTimer = null;
+    }
+    state.search = "";
+    state.category = "";
+    state.fileFormat = "";
+    state.sort = "created_at:DESC";
+    state.page = 1;
 
-    state.category =
-        element(
-            "category-filter"
-        ).value;
-
-    state.sort =
-        element(
-            "sort-filter"
-        ).value;
-
-    state.page =
-        1;
-
+    syncControlsFromState();
     updateUrl();
     loadBooks();
 }
 
+function syncControlsFromState() {
+    const searchInput = element("library-search");
+    if (searchInput) searchInput.value = state.search;
+    const catSelect = element("category-filter");
+    if (catSelect) catSelect.value = state.category;
+    const fmtSelect = element("format-filter");
+    if (fmtSelect) fmtSelect.value = state.fileFormat;
+    const sortSelect = element("sort-filter");
+    if (sortSelect) sortSelect.value = state.sort;
+    const sizeSelect = element("library-page-size");
+    if (sizeSelect) sizeSelect.value = String(state.limit);
+    syncViewMode();
+}
+
 function bindEvents() {
-    element(
-        "library-search-form"
-    ).addEventListener(
-        "submit",
-        (event) => {
-            event.preventDefault();
-            applyControlsToState();
+    element("library-search-form")?.addEventListener("submit", (event) => {
+        event.preventDefault();
+        if (searchDebounceTimer) {
+            clearTimeout(searchDebounceTimer);
+            searchDebounceTimer = null;
         }
-    );
+        state.search = (element("library-search")?.value || "").trim().slice(0, MAX_SEARCH_LENGTH);
+        state.page = 1;
+        updateUrl();
+        loadBooks();
+    });
 
-    element(
-        "clear-search"
-    ).addEventListener(
-        "click",
-        () => {
-            element(
-                "library-search"
-            ).value = "";
-
-            state.search =
-                "";
-
-            state.page =
-                1;
-
-            updateUrl();
-            loadBooks();
-
-            element(
-                "library-search"
-            ).focus();
-        }
-    );
-
-    element(
-        "category-filter"
-    ).addEventListener(
-        "change",
-        () => {
-            state.category =
-                element(
-                    "category-filter"
-                ).value;
-
-            state.page =
-                1;
-
-            updateUrl();
-            loadBooks();
-        }
-    );
-
-    element(
-        "sort-filter"
-    ).addEventListener(
-        "change",
-        () => {
-            state.sort =
-                element(
-                    "sort-filter"
-                ).value;
-
-            state.page =
-                1;
-
-            updateUrl();
-            loadBooks();
-        }
-    );
-
-    element(
-        "previous-page"
-    ).addEventListener(
-        "click",
-        () => {
-            if (
-                state.page > 1
-            ) {
-                state.page -= 1;
-
+    element("library-search")?.addEventListener("input", () => {
+        if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+        searchDebounceTimer = setTimeout(() => {
+            const nextSearch = (element("library-search")?.value || "").trim().slice(0, MAX_SEARCH_LENGTH);
+            if (nextSearch !== state.search) {
+                state.search = nextSearch;
+                state.page = 1;
                 updateUrl();
                 loadBooks();
             }
+        }, SEARCH_DEBOUNCE_MS);
+    });
+
+    element("clear-search")?.addEventListener("click", () => {
+        if (searchDebounceTimer) {
+            clearTimeout(searchDebounceTimer);
+            searchDebounceTimer = null;
         }
-    );
-
-    element(
-        "next-page"
-    ).addEventListener(
-        "click",
-        () => {
-            state.page += 1;
-
+        const input = element("library-search");
+        if (input) {
+            input.value = "";
+            input.focus();
+        }
+        if (state.search) {
+            state.search = "";
+            state.page = 1;
             updateUrl();
             loadBooks();
         }
-    );
+    });
 
-    window.addEventListener(
-        "popstate",
-        () => {
-            state =
-                readStateFromUrl();
+    element("reset-filters")?.addEventListener("click", resetAllFilters);
+    element("empty-reset-filters")?.addEventListener("click", resetAllFilters);
 
-            element(
-                "library-search"
-            ).value =
-                state.search;
+    element("category-filter")?.addEventListener("change", () => {
+        state.category = element("category-filter")?.value || "";
+        state.page = 1;
+        updateUrl();
+        loadBooks();
+    });
 
-            element(
-                "sort-filter"
-            ).value =
-                state.sort;
+    element("format-filter")?.addEventListener("change", () => {
+        state.fileFormat = element("format-filter")?.value || "";
+        state.page = 1;
+        updateUrl();
+        loadBooks();
+    });
 
-            element(
-                "category-filter"
-            ).value =
-                state.category;
+    element("sort-filter")?.addEventListener("change", () => {
+        const raw = element("sort-filter")?.value || "created_at:DESC";
+        const [sort, order] = raw.split(":");
+        state.sort = normalizeSortValue(sort, order);
+        state.page = 1;
+        updateUrl();
+        loadBooks();
+    });
 
+    element("library-page-size")?.addEventListener("change", () => {
+        const parsed = Number.parseInt(element("library-page-size")?.value || "", 10);
+        state.limit = ALLOWED_PAGE_SIZES.has(parsed) ? parsed : DEFAULT_PAGE_SIZE;
+        state.page = 1;
+        updateUrl();
+        loadBooks();
+    });
+
+    element("view-grid-btn")?.addEventListener("click", () => {
+        if (state.view === "grid") return;
+        state.view = "grid";
+        syncViewMode();
+        updateUrl();
+    });
+
+    element("view-list-btn")?.addEventListener("click", () => {
+        if (state.view === "list") return;
+        state.view = "list";
+        syncViewMode();
+        updateUrl();
+    });
+
+    element("previous-page")?.addEventListener("click", () => {
+        if (state.page > 1) {
+            state.page -= 1;
+            updateUrl();
             loadBooks();
         }
-    );
+    });
+
+    element("next-page")?.addEventListener("click", () => {
+        state.page += 1;
+        updateUrl();
+        loadBooks();
+    });
+
+    window.addEventListener("popstate", () => {
+        state = readStateFromUrl();
+        syncControlsFromState();
+        loadBooks();
+    });
 }
 
 export async function init() {
     bindEvents();
 
-    element(
-        "library-search"
-    ).value =
-        state.search;
+    populateSortOptions(element("sort-filter"), state.sort);
+    syncControlsFromState();
 
-    populateSortOptions(
-        element("sort-filter"),
-        state.sort
-    );
-
-    if (
-        !auth.isAuthenticated()
-    ) {
-        element(
-            "library-loading"
-        ).hidden = true;
-
-        element(
-            "library-empty"
-        ).hidden = true;
-
-        element(
-            "pagination"
-        ).hidden = true;
+    if (!auth.isAuthenticated()) {
+        element("library-loading").hidden = true;
+        element("library-empty").hidden = true;
+        element("pagination").hidden = true;
 
         showMessage(
-            element(
-                "library-error"
-            ),
+            element("library-error"),
             "Please log in to browse the library. Book discovery requires an authenticated account."
         );
-
         return;
     }
 
     try {
-        await Promise.all([loadCategories(), loadSavedBookIds()]);
-
-        element(
-            "category-filter"
-        ).value =
-            state.category;
-
+        await Promise.all([loadCategories(), loadSavedBookIds(), loadRecentlyAdded()]);
+        syncControlsFromState();
         updateUrl();
-
         await loadBooks();
     } catch (error) {
-        element(
-            "library-loading"
-        ).hidden = true;
-
-        showMessage(
-            element(
-                "library-error"
-            ),
-            friendlyError(error)
-        );
+        element("library-loading").hidden = true;
+        showMessage(element("library-error"), friendlyError(error));
     }
 }

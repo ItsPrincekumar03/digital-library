@@ -13,7 +13,7 @@ async function findByEmail(email) {
 
 async function findById(userId) {
     const [rows] = await pool.query(
-        `SELECT u.user_id, u.full_name, u.email, u.is_active, u.created_at, r.role_name
+        `SELECT u.user_id, u.full_name, u.email, u.is_active, u.email_verified, u.created_at, r.role_name
      FROM users u
      JOIN roles r ON u.role_id = r.role_id
      WHERE u.user_id = ? LIMIT 1`,
@@ -38,6 +38,31 @@ async function createUser({ fullName, email, passwordHash, roleId }) {
     );
     return result.insertId;
 }
+
+async function findByGoogleSub(googleSub) {
+    const [rows] = await pool.query(
+        'SELECT * FROM users WHERE google_sub = ? LIMIT 1',
+        [googleSub]
+    );
+    return rows[0] || null;
+}
+
+async function createGoogleUser({ fullName, email, googleSub, roleId }) {
+    const [result] = await pool.query(
+        `INSERT INTO users (role_id, full_name, email, password_hash, google_sub, email_verified, is_active)
+     VALUES (?, ?, ?, NULL, ?, 1, 1)`,
+        [roleId, fullName, email, googleSub]
+    );
+    return result.insertId;
+}
+
+async function linkGoogleAccount(userId, googleSub) {
+    await pool.query(
+        `UPDATE users SET google_sub = ?, email_verified = 1, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?`,
+        [googleSub, userId]
+    );
+}
+
 async function findByEmailExcludingUser(email, excludeUserId) {
     const [rows] = await pool.query(
         'SELECT user_id FROM users WHERE email = ? AND user_id != ? LIMIT 1',
@@ -77,6 +102,9 @@ module.exports = {
     findById,
     findRoleIdByName,
     createUser,
+    findByGoogleSub,
+    createGoogleUser,
+    linkGoogleAccount,
     findByEmailExcludingUser,
     updateProfile,
     updatePassword,
